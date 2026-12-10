@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swingle Bot</title>
+<meta name="claude:search" content="Install page for a Swingle golf helper bookmarklet for iPhone Safari. Copy the bookmarklet, save it as a bookmark, then tap it on playswingle.com to open a panel with Auto, Assist and Caddie modes. Green and yellow golf-scorecard look with numbered setup steps.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly caddie handing you a card before the round
+   IDEA: a golf scorecard / yardage book
+   PICTURE: the copy box itself, set on a fairway-green band
+   COLOUR and TYPE: fairway green ground, Swingle yellow accent, white card; Rubik
+   LAYOUT: one column, card on green band, then steps and modes */
+:root{color-scheme:light dark;--bg:light-dark(#f4f7f1,#0f1a13);--ink:light-dark(#16241a,#e8f0e4);--mute:light-dark(#4d5e51,#a9b9a8);--card:light-dark(#ffffff,#18271d);--line:light-dark(#dce5d6,#2a3d30);--green:#1f5a32;--green2:#2c7a45;--yel:#ffcc00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Rubik,system-ui,-apple-system,sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;text-wrap:balance;margin:0}
+.wrap{max-width:760px;margin:0 auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.hero{background:linear-gradient(180deg,var(--green) 0%,var(--green2) 100%);color:#fff;padding:clamp(28px,5vw,56px) max(5vw,16px) clamp(32px,5vw,60px);position:relative;overflow:hidden}
+.hero svg.turf{position:absolute;right:-40px;bottom:-30px;width:300px;height:220px;opacity:.9;pointer-events:none}
+.hero h1{font-size:clamp(34px,7vw,52px)}
+.hero p{max-width:34em;margin:10px 0 22px;color:#dff0dc;font-size:17px}
+.copycard{position:relative;background:var(--card);color:var(--ink);border-radius:18px;padding:16px;box-shadow:0 14px 40px rgba(0,0,0,.25)}
+.copyrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.copyrow b{font-size:17px;flex:1}
+.btn{font:700 16px Rubik,system-ui,sans-serif;background:var(--yel);color:#1b1b1b;border:0;border-radius:12px;padding:12px 18px;min-height:48px;cursor:pointer}
+.btn:focus-visible{outline:3px solid #1b1b1b;outline-offset:2px}
+.btn.ok{background:#4ee07a}
+textarea{width:100%;height:96px;font:13px/1.35 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:10px;padding:10px;background:light-dark(#f7f9f5,#102017);color:var(--ink);resize:vertical;word-break:break-all}
+.meta{font-size:13px;color:var(--mute);margin-top:8px}
+</style>
+<header class="hero">
+  <svg class="turf" viewBox="0 0 300 220" aria-hidden="true">
+    <ellipse cx="170" cy="180" rx="150" ry="60" fill="#3d9a57"/>
+    <ellipse cx="170" cy="172" rx="120" ry="44" fill="#58b56f"/>
+    <ellipse cx="190" cy="168" rx="10" ry="4" fill="#123d22"/>
+    <line x1="190" y1="168" x2="190" y2="70" stroke="#f4f4f4" stroke-width="3"/>
+    <path d="M190 70 L236 84 L190 98 Z" fill="#ffcc00"/>
+    <circle cx="120" cy="176" r="7" fill="#fff"/><circle cx="118" cy="174" r="2" fill="#dfe6dd"/>
+  </svg>
+  <div class="wrap">
+    <h1>Swingle Bot</h1>
+    <p>A helper for playswingle.com that runs from a Safari bookmark on your iPhone. It uses the game's own physics, so it knows where each shot will finish before you hit it.</p>
+    <div class="copycard">
+      <div class="copyrow"><b>1. Copy the bookmarklet</b><button class="btn" id="copy" type="button">Copy bookmarklet</button></div>
+      <textarea id="code" readonly spellcheck="false" aria-label="Bookmarklet code">__BOOKMARKLET__</textarea>
+      <div class="meta" id="size"></div>
+    </div>
+  </div>
+</header>
+
+<style>
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.band h2{font-size:clamp(26px,4.5vw,34px);margin-bottom:18px}
+ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+ol.steps li{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;align-items:start}
+.num{width:44px;height:44px;border-radius:50%;background:var(--yel);color:#1b1b1b;font-weight:800;font-size:20px;display:grid;place-items:center}
+ol.steps b{display:block;font-size:17px;margin-top:2px}
+ol.steps p{margin:2px 0 0;color:var(--mute)}
+.note{margin-top:18px;padding:12px 14px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:15px}
+</style>
+<section class="band">
+  <div class="wrap">
+    <h2>Set it up in Safari</h2>
+    <ol class="steps">
+      <li><span class="num">1</span><div><b>Copy the code above</b><p>Tap "Copy bookmarklet". If it doesn't copy, tap the box, Select All, then Copy.</p></div></li>
+      <li><span class="num">2</span><div><b>Bookmark any page</b><p>In Safari, open any page (playswingle.com works), tap Share, then Add Bookmark. Name it Swingle Bot and tap Save.</p></div></li>
+      <li><span class="num">3</span><div><b>Paste the code into the bookmark</b><p>Tap the Bookmarks (book) icon, then Edit, then the Swingle Bot bookmark. Clear the address line, paste, and tap Done.</p></div></li>
+      <li><span class="num">4</span><div><b>Run it on the game</b><p>Open playswingle.com and let it load. Tap the address bar, type "Swingle Bot" and tap the bookmark in the suggestions. The panel appears on the left. Tap it again any time to bring the panel back.</p></div></li>
+    </ol>
+    <div class="note">This works in the browser only, not inside the Swingle iPhone app. You can drag the panel by its title bar, and the – button shrinks it to a small "⛳ Bot" button.</div>
+  </div>
+</section>
+
+<style>
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.mode{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.mode h3{margin:0 0 6px;font-size:19px;font-weight:800}
+.mode p{margin:0 0 8px}
+.mode ul{margin:0;padding-left:18px;color:var(--mute);font-size:15px}
+.tag{display:inline-block;font-size:13px;font-weight:700;background:var(--yel);color:#1b1b1b;border-radius:8px;padding:2px 8px;margin-bottom:8px}
+.tag.lock{background:#2f6b3a;color:#fff}
+</style>
+<section class="band" style="padding-top:0">
+  <div class="wrap">
+    <h2>What's in the panel</h2>
+    <div class="modes">
+      <div class="mode"><span class="tag">Auto</span><h3>Plays the shot for you</h3><p>Picks the club, aim and power, then makes a clean swing at 3.2 : 1 tempo (2 : 1 on putts).</p><ul><li>Play shot: one shot at a time</li><li>Auto-play: plays the whole round, including tee-offs on the next hole</li><li>The status line shows the plan, then what actually happened</li></ul></div>
+      <div class="mode"><span class="tag">Assist</span><h3>You aim, it swings</h3><p>Aim and pick the club with the game's own controls. The bot does the swipe.</p><ul><li>Auto power finds the power for your club and aim</li><li>Turn Auto power off to set it yourself with the slider</li></ul></div>
+      <div class="mode"><span class="tag">Caddie</span><h3>Tells you how, you swing</h3><p>An overlay above the club bar shows the best club, aim and power for the shot, and where it will finish.</p><ul><li>"Set club + aim for me" sets them up</li><li>The power bar fills as you pull down: stop at the green mark</li><li>Live tempo coaching while you swipe, and your tempo after</li></ul></div>
+      <div class="mode"><span class="tag lock">Human mode</span><h3>Past courses only</h3><p>Adds tempo jitter of 0.05 to 0.1, curve on most shots, and a warm-up of misses that fades out over the number of shots you set (200 by default).</p><ul><li>Turns itself off on today's course</li><li>Reset starts the warm-up again</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<style>
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+summary{font-weight:700;cursor:pointer;min-height:28px}
+details p{margin:8px 0 0;color:var(--mute)}
+footer{padding:0 max(5vw,16px) 40px;color:var(--mute);font-size:13px}
+</style>
+<section class="band" style="padding-top:0">
+  <div class="wrap">
+    <h2>If something's off</h2>
+    <details><summary>Nothing happens when I tap the bookmark</summary><p>Make sure the address line starts with javascript: and has no spaces at the start. Wait for the course to finish loading, then try again.</p></details>
+    <details><summary>"Wait until you are standing over the ball"</summary><p>The bot only swings while you're over the ball. Wait for the ball to stop and the camera to settle.</p></details>
+    <details><summary>It's slow to decide</summary><p>Auto and Caddie test a few hundred shots through the real physics before choosing. Expect a few seconds on a phone.</p></details>
+    <details><summary>It stopped working after a Swingle update</summary><p>The bot reads the game's built-in test hook and physics files. If the site changes those, the bot needs an update.</p></details>
+  </div>
+</section>
+<footer><div class="wrap">Scores from Auto, Assist and Caddie on today's course count on the daily board. Past courses are practice only.</div></footer>
+
+<script>
+{
+  const ta = document.getElementById('code'), btn = document.getElementById('copy');
+  document.getElementById('size').textContent = 'About ' + Math.round(ta.value.length / 1000) + ' KB of code. It starts with javascript:';
+  btn.addEventListener('click', async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) {
+      try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    }
+    btn.textContent = ok ? 'Copied' : 'Select the box and copy';
+    btn.classList.toggle('ok', ok);
+    setTimeout(() => { btn.textContent = 'Copy bookmarklet'; btn.classList.remove('ok'); }, 2500);
+  });
+}
+</script>
+</body>
+</html>
