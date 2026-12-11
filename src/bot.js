@@ -92,7 +92,7 @@
     const dy = Math.max(1, Math.round(clamp(p, 0.02, 1.12) * L));
     const tb = sty.tb, td = sty.tb / sty.ratio;
     const P = [{ x: x0, y: y0, t: T0 }, { x: x0, y: y0 + 11, t: T0 + 16 }];
-    if (dy <= 11) P.push({ x: x0, y: y0 + dy, t: T0 + tb });
+    if (dy <= 11) { P[1].y = y0 + dy; P.push({ x: x0, y: y0 + dy, t: T0 + tb }); }
     else for (let i = 1; i <= 6; i++) { const f = i / 6; P.push({ x: x0, y: i === 6 ? y0 + dy : Math.round(y0 + 11 + (dy - 11) * (1 - (1 - f) * (1 - f))), t: i === 6 ? T0 + tb : T0 + 16 + (tb - 16) * f }); }
     const iTop = P.length - 1, top = P[iTop];
     const need = Math.max(30, top.y - y0), path = [];
@@ -159,7 +159,9 @@
   /* ---------- planner: search club / aim / power with the real physics ---------- */
   async function plan(c, o, prog) {
     const H = c.H, pinA = Math.atan2(H.pin.x - c.x, H.pin.z - c.z), dPin = sim.distPinAt(H, c.x, c.z);
-    const memo = new Map(); let best = null;
+    const baseline = o.deep && o.full ? await plan(c, { ...o, deep: false }, prog) : null;
+    if (baseline && baseline.cost === 0) return baseline;
+    const memo = new Map(); let best = baseline;
     const ev = (ci, aim, p) => {
       p = quant(ci, p);
       const k = ci + ',' + aim.toFixed(6) + ',' + p.toFixed(6);
@@ -244,8 +246,8 @@
     try {
       if (!(await ready())) return;
       const c = ctx(), hum = humanOn(), hd = hum ? drawHuman(S.practiceErrors && isPast() ? warmE() : 0) : null;
-      const key = posKey(), vw = innerWidth, vh = innerHeight;
-      const cancel = () => epoch !== shotEpoch || (fromAuto && !S.autoplay) || ST.mode !== 'address' || posKey() !== key || ST.ball.x !== c.x || ST.ball.z !== c.z || innerWidth !== vw || innerHeight !== vh;
+      const key = posKey(), vw = innerWidth, vh = innerHeight, round = T.round && T.round();
+      const cancel = () => epoch !== shotEpoch || (fromAuto && !S.autoplay) || ST.mode !== 'address' || T.hole() !== c.H || (T.round && T.round() !== round) || posKey() !== key || ST.ball.x !== c.x || ST.ball.z !== c.z || innerWidth !== vw || innerHeight !== vh;
       const styFn = hd ? (ci => (CL[ci].putter ? hd.putt : hd.full)) : null;
       let best;
       if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, deep: S.deep, cancel }, status);
