@@ -1,17 +1,20 @@
-# Swingle Bot
+# Swingle Bot — v1.4 Stable
 
-> **v1.3 experimental branch:** Install from [dist/bookmarklet.experimental.txt](dist/bookmarklet.experimental.txt), not the old stable bundle. The experimental bookmarklet is generated directly from the source without minification. Reload the game before testing to unload an existing bot instance. Open Caddie and explicitly check Caddie overlay to show the left power meter, right setup button and plain-English swing instructions. The coach now provides power remaining, direction changes, approximate swing timing, early-release and sideways-swipe feedback, and a prompt to tap Next when available. Minimize the panel to keep these controls visible; uncheck the overlay or change tabs to hide them. Human mode is selectable on any course; use automation only where permitted. Precision search is optional and retains the normal planner's best result before exploring additional candidates. Practice misses are optional and restricted to past courses. No guaranteed hole-in-one or perfect round. JavaScript parsing and focused mock-physics tests passed; live Safari gameplay is not yet validated.
+**Project status: PAUSED.** The founder designated v1.4 as the stable baseline on December 11, 2026. The original tested source snapshot is commit `dfc7c07ce559d3013e707d1b7d75d4266d6ace14`. No gameplay or UI code is changed by this release designation.
+
+- Stable branch: `stable/v1.4`. Freeze this branch; do not develop here.
+- Future work: create a separate branch from the stable snapshot, e.g. `beta/v1.5`, and label all candidate builds beta until founder approval.
+- Promotion: validate the beta, review known defects, then explicitly approve a new stable release. Never overwrite an existing stable snapshot.
+- Existing `main` remains the legacy v1.0 baseline; existing development branch is retained as history.
+- Known limitation: v1.4 Caddie timing feedback can disagree with the game's reported swing result. Fixes are deferred to a future beta. Stable means founder-selected baseline, not that all tests or live Safari validation are complete.
+- The short, pinned v1.4 bookmarklet supplied in the release conversation loads this exact source snapshot. The older generated files in `dist/` and `docs/` are not the v1.4 build; do not use them to install v1.4.
+- The current source still displays the historical "v1.4 experimental" UI label; it is now designated stable without modifying source.
 
 A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each shot, it runs the shot through the game's own physics code, so it knows where the ball will finish before it's hit.
 
 ## Install on iPhone (Safari)
 
-1. Copy everything in [`dist/bookmarklet.experimental.txt`](dist/bookmarklet.experimental.txt). Open the file, tap **Raw**, then Select All and Copy.
-2. In Safari, open any page. Tap **Share → Add Bookmark**, name the bookmark `Swingle Bot`, and save it.
-3. Open **Bookmarks → Edit**, tap `Swingle Bot`, clear the address, paste the code, and tap **Done**.
-4. Open playswingle.com and wait for it to load. Tap the address bar, type `Swingle Bot`, and tap the bookmark. The panel opens on the left. Tapping the bookmark again brings the panel back.
-
-This only works in the browser. It doesn't work inside the Swingle iPhone app.
+Use the previously supplied short v1.4 bookmarklet pinned to the source commit above. Refresh the game to unload previous versions. Internet access is required. Use automation only where permitted.
 
 ## Modes
 
@@ -33,19 +36,6 @@ Scores from Auto, Assist and Caddie on today's course count on the daily leaderb
 
 If Swingle removes `window.__tg` or changes its physics files, the bot will need an update.
 
-## Build
+## Development
 
-```sh
-npm install
-npm run build
-```
-
-This rebuilds `dist/bot.min.js`, `dist/bookmarklet.txt` and `docs/index.html` (the install page) from `src/bot.js`.
-
-## Files
-
-- `src/bot.js`: readable source
-- `dist/bookmarklet.txt`: the code to paste into the bookmark
-- `dist/bot.min.js`: minified build
-- `docs/index.html`: install page with a Copy button (built from `docs/install.template.html`)
-- `build.mjs`: build script
+Paused. Rebuild and test generated assets only on a future beta branch. Do not modify the stable snapshot.
