@@ -280,7 +280,7 @@
   const tr = { sw: null, last: null, target: null, tKey: '', calc: false, t: 0 };
   const gl = $('gl');
   gl.addEventListener('pointerdown', e => {
-    if (!S.train || e.pointerId === 7 || e.pointerId === 8 || e.pointerId === 9 || ST.mode !== 'address') return;
+    if (!S.train || S.tab !== 'train' || e.pointerId === 7 || e.pointerId === 8 || e.pointerId === 9 || ST.mode !== 'address') return;
     const t = performance.now();
     tr.sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, maxY: e.clientY, prevT: t, tb0: t, tTop: t, phase: 'pending', putt: ST.club === PT };
   }, true);
@@ -305,7 +305,7 @@
   const posKey = () => { const H = T.hole(); return H && ST.ball ? [H.day, H.no, ST.ball.x.toFixed(2), ST.ball.z.toFixed(2), ST.log ? ST.log.length : 0].join() : ''; };
   const setKey = () => [ST.club, ST.aim.toFixed(3), posKey()].join();
   async function trainerTarget() {
-    if (!S.train || tr.calc || busy || ST.mode !== 'address') return;
+    if (!S.train || S.tab !== 'train' || tr.calc || busy || ST.mode !== 'address') return;
     const pk = posKey(), k = setKey();
     if (k === tr.tKey && pk === tr.rKey) return;
     if (tr.pend !== k) { tr.pend = k; tr.t = performance.now(); if (k !== tr.tKey) tr.target = null; return; }
@@ -342,7 +342,7 @@
     return ['Pull down slowly', 'Stop at the green line, then swipe straight up.'];
   };
   function setupForMe() {
-    if (busy || tr.sw || !S.train) return;
+    if (busy || tr.sw || !S.train || S.tab !== 'train') return;
     const r = tr.rec;
     if (!r || tr.rKey !== posKey()) { status('Caddie is still working out this shot'); return; }
     if (ST.mode !== 'address') { status('Wait until you are standing over the ball'); return; }
@@ -413,7 +413,7 @@
   }
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.t) { shotEpoch++; S.tab = b.dataset.t; if (S.tab === 'train') { S.train = true; S.autoplay = false; } save(); paint(); return; }
+    if (b.dataset.t) { shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train') S.autoplay = false; save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
@@ -427,6 +427,7 @@
     const i = e.target, k = i.dataset && i.dataset.k; if (!k) return;
     shotEpoch++;
     S[k] = i.type === 'checkbox' ? i.checked : +i.value;
+    if (k === 'train' && !S.train) { tr.sw = null; coach.classList.remove('on'); }
     if (k === 'autoplay' && S.autoplay) S.tab = 'auto';
     save(); paint();
   });
@@ -441,7 +442,7 @@
   let apSince = 0;
   setInterval(() => {
     paint();
-    if (S.train) trainerTarget();
+    if (S.train && S.tab === 'train') trainerTarget();
     if (last && T.hole() && ctx().day === last.day && ctx().hi === last.hole && ST.log && ST.log[last.n] && ST.log[last.n].r && !last.done) {
       last.done = true; const L = ST.log[last.n], H = T.hole();
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
@@ -453,9 +454,10 @@
     apSince = 0;
     const nb = $('nextBtn'); if (ST.mode === 'done' && nb && nb.offsetParent) nb.click();
   }, 250);
+  const caddieVisible = (enabled, tab, display, mode) => !!enabled && tab === 'train' && display !== 'none' && ['address', 'swipe', 'swing', 'flight', 'settle'].includes(mode);
   const coachLoop = () => {
     requestAnimationFrame(coachLoop);
-    const on = S.train && S.tab === 'train' && host.style.display !== 'none' && (ST.mode === 'address' || ST.mode === 'swipe' || ST.mode === 'swing' || ST.mode === 'flight' || ST.mode === 'settle');
+    const on = caddieVisible(S.train, S.tab, host.style.display, ST.mode);
     coach.classList.toggle('on', on); if (!on) return;
     const s = tr.sw, putt = ST.club === PT, ideal = putt ? 2 : 3.2, L = backLen(putt);
     const r = tr.rec && tr.rKey === posKey() ? tr.rec : null;
