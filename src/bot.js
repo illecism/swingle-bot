@@ -36,7 +36,7 @@
     get(k, d) { try { const v = localStorage.getItem('swb_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('swb_' + k, JSON.stringify(v)); } catch (e) {} },
   };
-  const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
+  const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, practiceErrors: false, deep: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
   const save = () => store.set('cfg', S);
 
@@ -46,9 +46,9 @@
     let hi = R && R.holes ? R.holes.indexOf(H) : 0; if (hi < 0) hi = 0;
     return { H, hi, day: R ? R.day : H.day, W: ball.windVec(H), x: ST.ball.x, z: ST.ball.z, n: ST.log ? ST.log.length : 0, lie: sim.lieAt(H, ST.ball.x, ST.ball.z) };
   };
-  /* past course = round day is before today. Only then can Human mode switch on. */
+  /* Course age is informational; use automation only where permitted. */
   const isPast = () => { try { const R = T.round(); return !!(R && R.day && R.day < hl.dayKey()); } catch (e) { return false; } };
-  const humanOn = () => S.human && isPast();
+  const humanOn = () => !!S.human;
   const backLen = putt => clamp(innerHeight * 0.3, 95, 230) * (putt ? 0.75 : 1);
   const quant = (ci, p) => { const L = backLen(CL[ci].putter); return clamp(Math.round(clamp(p, 0.035, 1.12) * L), Math.ceil(0.031 * L), Math.floor(1.12 * L)) / L; };
 
@@ -165,7 +165,7 @@
       const k = ci + ',' + aim.toFixed(6) + ',' + p.toFixed(6);
       let r = memo.get(k); if (r) return r;
       let opt = null, pw = p;
-      if (o.sty) { const so = swipeOpt(buildSwipe(ci, p, o.sty(ci)), ci, c.lie); opt = so.opt; pw = so.power; }
+      { const so = swipeOpt(buildSwipe(ci, p, o.sty ? o.sty(ci) : pureStyle(ci)), ci, c.lie); if (so.mishap) return null; opt = so.opt; pw = so.power; }
       const out = simShot(c, ci, aim, pw, opt);
       r = { ci, aim, p, out, cost: cost(H, out) };
       memo.set(k, r); if (!best || r.cost < best.cost) best = r;
@@ -174,6 +174,8 @@
     const run = async (jobs, label) => {
       let t = performance.now();
       for (let i = 0; i < jobs.length; i++) {
+        if (o.cancel && o.cancel()) throw new Error('Shot cancelled');
+        if (best && best.cost === 0) break;
         ev(jobs[i][0], jobs[i][1], jobs[i][2]);
         if (performance.now() - t > 35) { prog && prog(label + ' ' + Math.round(100 * i / jobs.length) + '%'); await sleep(0); t = performance.now(); }
       }
@@ -183,18 +185,20 @@
       if (c.lie !== 'green') {
         const reach = [], clubs = [];
         for (let i = 0; i < PT; i++) if (ball.fullCarryM(CL[i]) * sim.lieMult(c.lie, CL[i]) * 1.04 >= dPin) reach.push(i);
-        if (reach.length) { reach.sort((a, b) => ball.fullCarryM(CL[a]) - ball.fullCarryM(CL[b])); clubs.push(...reach.slice(0, 4)); } else clubs.push(0, 1, 2, 4);
+        if (reach.length) { reach.sort((a, b) => ball.fullCarryM(CL[a]) - ball.fullCarryM(CL[b])); clubs.push(...reach.slice(0, o.deep ? reach.length : 4)); } else clubs.push(...(o.deep ? Array.from({length: PT}, (_, i) => i) : [0, 1, 2, 4]));
         for (const ci of clubs) {
           const k = CL[ci], fc = ball.fullCarryM(k) * sim.lieMult(c.lie, k), r = Math.min(dPin, fc * 1.04) / fc;
           const p0 = r > 1 ? 1 + (r - 1) / 0.4 : k.wedge ? (-0.8 + Math.sqrt(0.64 + 0.8 * r)) / 0.4 : r;
           const ps = [-0.2, -0.12, -0.06, 0, 0.05, 0.1].map(d => p0 + d).filter(p => p > 0.035 && p <= 1.12);
-          for (let a = -0.3; a <= 0.3001; a += 0.06) for (const p of ps) jobs.push([ci, pinA + a, p]);
+          const angles = o.deep ? 0.48 : 0.3, step = o.deep ? 0.04 : 0.06;
+          const powers = o.deep ? [...ps, p0 - 0.28, p0 - 0.16, p0 - 0.03, p0 + 0.025, p0 + 0.075, 1.12] : ps;
+          for (let a = -angles; a <= angles + 0.0001; a += step) for (const p of powers) if (Number.isFinite(p) && p > 0 && p <= 1.12) jobs.push([ci, pinA + a, p]);
         }
       }
       if (c.lie === 'green' || c.lie === 'fringe' || dPin < 25) {
         const lf = c.lie === 'green' ? 1 : c.lie === 'fringe' ? 1.18 : 1.35;
         const p0 = sim.puttEff(H, c.x, c.z) / sim.puttRange(H, c.x, c.z) / (lf * lf);
-        for (let a = -0.15; a <= 0.1501; a += 0.015) for (const m of [0.85, 0.95, 1, 1.05, 1.12, 1.2, 1.3, 1.45]) jobs.push([PT, pinA + a, p0 * m]);
+        for (let a = -(o.deep ? 0.3 : 0.15); a <= (o.deep ? 0.3001 : 0.1501); a += o.deep ? 0.01 : 0.015) for (const m of [0.85, 0.95, 1, 1.05, 1.12, 1.2, 1.3, 1.45]) jobs.push([PT, pinA + a, p0 * m]);
       }
     } else for (let p = 0.04; p <= 1.12; p += 0.02) jobs.push([o.ci, o.aim, p]);
     await run(jobs, 'Thinking');
@@ -207,12 +211,12 @@
       for (const r of pick) for (let i = o.full ? -st : 0; i <= (o.full ? st : 0); i++) for (let k = -st; k <= st; k++) j.push([r.ci, r.aim + i * da, r.p + k * dp]);
       await run(j, 'Fine-tuning');
     };
-    if (o.full) { await refine(4, 0.02, 0.03, 1); await refine(2, 0.007, 0.012, 1); await refine(1, 0.0025, 0.005, 1); if (CL[best.ci].putter) await refine(1, 0.001, 0.0025, 2); }
+    if (o.full) { await refine(4, 0.02, 0.03, 1); await refine(2, 0.007, 0.012, 1); await refine(1, 0.0025, 0.005, 1); if (CL[best.ci].putter) await refine(1, 0.001, 0.0025, 2); if (o.deep && best.cost !== 0) { const r = best, j = []; for (let a = -5; a <= 5; a++) for (let p = -3; p <= 3; p++) j.push([r.ci, r.aim + a * 0.0007, r.p + p / backLen(CL[r.ci].putter)]); await run(j, 'Precision'); } }
     else { await refine(2, 0, 0.006, 2); await refine(1, 0, 0.0015, 2); }
     return best;
   }
 
-  /* ---------- Human mode (past courses only) ---------- */
+  /* ---------- Human mode; optional misses in practice only ---------- */
   const warmN = () => store.get('hum_n', 0);
   const warmE = () => { const N = Math.max(0, +S.warm || 0), n = warmN(); return n >= N ? 0 : Math.pow(1 - n / N, 0.8); };
   function drawHuman(e) {
@@ -226,7 +230,7 @@
   const withErr = (sty, err, putt) => ({ tb: sty.tb, ratio: clamp(sty.ratio * err.ratio, 0.8, 9), start: sty.start + err.start * (putt ? 0.4 : 1), bend: putt ? 0 : sty.bend + err.bend });
 
   /* ---------- take a shot ---------- */
-  let busy = false;
+  let busy = false, shotEpoch = 0;
   const skipTut = async () => { const tut = T.tut && T.tut(); if (tut && tut.step) { const b = $('tSkip'); if (b) b.click(); await sleep(200); } };
   const ready = async () => {
     if (ST.mode === 'intro') { introTap(); await sleep(200); }
@@ -234,33 +238,37 @@
     if (ST.mode !== 'address') { status('Wait until you are standing over the ball'); return false; }
     return true;
   };
-  async function shoot(mode) {
+  async function shoot(mode, fromAuto = false) {
     if (busy) return;
-    busy = true; paint();
+    busy = true; const epoch = ++shotEpoch; paint();
     try {
       if (!(await ready())) return;
-      const c = ctx(), hum = humanOn(), hd = hum ? drawHuman(warmE()) : null;
+      const c = ctx(), hum = humanOn(), hd = hum ? drawHuman(S.practiceErrors && isPast() ? warmE() : 0) : null;
+      const key = posKey(), vw = innerWidth, vh = innerHeight;
+      const cancel = () => epoch !== shotEpoch || (fromAuto && !S.autoplay) || ST.mode !== 'address' || posKey() !== key || ST.ball.x !== c.x || ST.ball.z !== c.z || innerWidth !== vw || innerHeight !== vh;
       const styFn = hd ? (ci => (CL[ci].putter ? hd.putt : hd.full)) : null;
       let best;
-      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn }, status);
-      else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn }, status);
+      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, deep: S.deep, cancel }, status);
+      else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn, cancel }, status);
       else { const p = quant(ST.club, S.pow / 100); best = { ci: ST.club, aim: ST.aim, p }; }
-      if (ST.mode !== 'address' || ST.ball.x !== c.x || ST.ball.z !== c.z) throw new Error('the ball moved while thinking');
+      if (cancel()) throw new Error('Shot cancelled: state changed');
       if (mode === 'auto') { if (!setClub(best.ci)) throw new Error("couldn't switch club"); aimTo(best.aim); }
-      if (ST.club !== best.ci) throw new Error('club changed');
+      if (ST.club !== best.ci || (mode === 'assist' && ST.aim !== best.aim)) throw new Error('club or aim changed');
       let p = best.p, sty = styFn ? styFn(best.ci) : pureStyle(best.ci);
-      if (hd) { ST.aim += hd.err.aim; ST.previewDirty = true; p = quant(best.ci, p * hd.err.p); sty = withErr(sty, hd.err, CL[best.ci].putter); }
+      if (hd && S.practiceErrors && isPast()) { ST.aim += hd.err.aim; ST.previewDirty = true; p = quant(best.ci, p * hd.err.p); sty = withErr(sty, hd.err, CL[best.ci].putter); }
       const sw = buildSwipe(best.ci, p, sty), so = swipeOpt(sw, best.ci, c.lie);
+      if (so.mishap && !(hum && S.practiceErrors && isPast())) throw new Error('Invalid swing; try again');
       const pred = so.mishap ? null : simShot(c, best.ci, ST.aim, so.power, so.opt);
       const pinA = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z), da = (ST.aim - pinA) * 57.3;
       const line = (CL[best.ci].putter ? 'PUT' : CL[best.ci].s) + ' · ' + (so.power * 100).toFixed(1) + '% · aim ' + Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'R' : 'L');
       status(line + (pred ? ' → ' + fmt(c.H, pred) : ''));
-      last = { n: c.n, pred, hole: c.hi };
+      last = { n: c.n, pred, hole: c.hi, day: c.day };
+      const expectedAim = ST.aim;
       await sleep(mode === 'auto' ? 350 : 60);
       await skipTut();
-      if (ST.mode !== 'address') throw new Error('not ready to swing');
+      if (cancel() || ST.club !== best.ci || ST.aim !== expectedAim) throw new Error('Shot cancelled: state changed');
       doSwipe(sw);
-      if (hum) store.set('hum_n', warmN() + 1);
+      if (hum && S.practiceErrors && isPast()) store.set('hum_n', warmN() + 1);
     } catch (e) { status('⚠ ' + (e && e.message ? e.message : e)); }
     finally { busy = false; paint(); }
   }
@@ -344,12 +352,12 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 1.1 exp</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><div class="row small">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div>' +
+    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div class="small">Practice misses: past courses only. Use automation only where allowed.</div><div class="row small">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
     '<div class=coach data-v=coach></div>';
@@ -368,8 +376,10 @@
     q('[data-k=pow]').disabled = !!S.autopow;
     qa('.big').forEach(b => { b.disabled = busy; });
     const past = isPast(), tag = q('[data-v=humtag]');
-    tag.textContent = !S.human ? 'past courses only' : past ? 'on' : "off on today's course";
-    tag.className = 'tag' + (S.human ? (past ? ' ok' : ' off') : '');
+    tag.textContent = S.human ? 'on' : 'off';
+    tag.className = 'tag' + (S.human ? ' ok' : '');
+    q('[data-k=warm]').disabled = !S.practiceErrors || !S.human || !past;
+    q('[data-k=practiceErrors]').disabled = !S.human || !past;
     const N = +S.warm || 0, n = warmN();
     q('[data-v=warmn]').textContent = n >= N ? 'done (' + n + ')' : n + '/' + N;
     const fresh = tr.rec && tr.rKey === posKey();
@@ -378,18 +388,19 @@
   }
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.t) { S.tab = b.dataset.t; save(); paint(); return; }
+    if (b.dataset.t) { shotEpoch++; S.tab = b.dataset.t; save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
     else if (a === 'setup') setupForMe();
     else if (a === 'min') { S.min = true; save(); paint(); }
     else if (a === 'max') { S.min = false; save(); paint(); place(); }
-    else if (a === 'close') { S.autoplay = false; S.train = false; host.style.display = 'none'; }
+    else if (a === 'close') { shotEpoch++; S.autoplay = false; S.train = false; host.style.display = 'none'; }
     else if (a === 'reset') { store.set('hum_n', 0); paint(); }
   });
   root.addEventListener('input', e => {
     const i = e.target, k = i.dataset && i.dataset.k; if (!k) return;
+    shotEpoch++;
     S[k] = i.type === 'checkbox' ? i.checked : +i.value;
     if (k === 'autoplay' && S.autoplay) S.tab = 'auto';
     save(); paint();
@@ -406,14 +417,14 @@
   setInterval(() => {
     paint();
     if (S.train) trainerTarget();
-    if (last && ST.log && ST.log[last.n] && ST.log[last.n].r && !last.done) {
+    if (last && T.hole() && ctx().day === last.day && ctx().hi === last.hole && ST.log && ST.log[last.n] && ST.log[last.n].r && !last.done) {
       last.done = true; const L = ST.log[last.n], H = T.hole();
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
     }
     if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
     if (T.tut && T.tut().step) { const b = $('tSkip'); if (b) b.click(); return; }
     if (ST.mode === 'intro') { introTap(); return; }
-    if (ST.mode === 'address') { if (!apSince) apSince = performance.now(); else if (performance.now() - apSince > 700) { apSince = 0; shoot('auto'); } return; }
+    if (ST.mode === 'address') { if (!apSince) apSince = performance.now(); else if (performance.now() - apSince > 700) { apSince = 0; shoot('auto', true); } return; }
     apSince = 0;
     const nb = $('nextBtn'); if (ST.mode === 'done' && nb && nb.offsetParent) nb.click();
   }, 250);
