@@ -290,7 +290,7 @@
     if (s.phase === 'pending') {
       const dx = x - s.x0, dy = y - s.y0;
       if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) { tr.sw = null; return; }
-      if (dy > 10) { s.phase = 'back'; s.tb0 = s.prevT; }
+      if (dy > 10) { s.phase = 'back'; s.tb0 = s.prevT; s.maxY = y; s.tTop = t; }
     } else if (s.phase === 'back') {
       if (y >= s.maxY) { s.maxY = y; s.tTop = t; }
       if (y < s.maxY - 14) s.phase = 'down';
@@ -300,9 +300,9 @@
     }
     s.prevT = t;
   }, true);
-  addEventListener('pointerup', e => { if (tr.sw && e.pointerId === tr.sw.id) tr.sw = null; }, true);
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { if (tr.sw && e.pointerId === tr.sw.id) tr.sw = null; }, true);
   /* caddie: best club/aim/power for this spot (tr.rec), and the power your current setup needs (tr.target) */
-  const posKey = () => { const H = T.hole(); return [H.day, H.no, ST.ball.x.toFixed(2), ST.ball.z.toFixed(2), ST.log ? ST.log.length : 0].join(); };
+  const posKey = () => { const H = T.hole(); return H && ST.ball ? [H.day, H.no, ST.ball.x.toFixed(2), ST.ball.z.toFixed(2), ST.log ? ST.log.length : 0].join() : ''; };
   const setKey = () => [ST.club, ST.aim.toFixed(3), posKey()].join();
   async function trainerTarget() {
     if (!S.train || tr.calc || busy || ST.mode !== 'address') return;
@@ -321,13 +321,33 @@
       if (ST.mode === 'address' && setKey() === k) { const b = await plan(c, { full: false, ci: ST.club, aim: ST.aim }, null); if (setKey() === k) { tr.target = { p: b.p, out: fmt(c.H, b.out) }; tr.tKey = k; } }
     } catch (e) {} finally { tr.calc = false; tr.prog = ''; }
   }
-  const recText = r => { const da = (r.aim - r.pinA) * 57.3; return (CL[r.ci].putter ? 'Putter' : CL[r.ci].s) + ' · aim ' + (Math.abs(da) < 0.05 ? 'at the flag' : Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'right' : 'left') + ' of the flag') + ' · power ' + (r.p * 100).toFixed(1) + '% → ' + r.out; };
+  const recText = r => {
+    const club = CL[r.ci], code = String(club.s || ''), iron = code.match(/^(\d+)I$/i), wood = code.match(/^(\d+)W$/i);
+    const name = club.putter ? 'putter' : code === 'DR' ? 'driver' : code === 'PW' ? 'pitching wedge' : code === 'SW' ? 'sand wedge' : code === 'LW' ? 'lob wedge' : iron ? iron[1] + '-iron' : wood ? wood[1] + '-wood' : code;
+    return 'Use the ' + name + '. Tap Set club & aim, then pull down to the green line.';
+  };
+  const setupMatches = r => !!r && ST.club === r.ci && Math.abs(ST.aim - r.aim) < 0.004;
+  const caddieInstruction = (phase, power, target, matched, ready, mode, lastRatio, ideal) => {
+    if (phase === 'down') return ['Swipe straight up!', 'Keep your finger moving smoothly.'];
+    if (phase === 'back') {
+      if (!target) return ['Pull down slowly', 'Wait for the green line before your next shot.'];
+      if (power > target + 0.015) return ['A little less power', 'Pull back toward the green line.'];
+      if (power >= target - 0.015) return ['Swipe straight up now!', 'Keep it smooth and quick.'];
+      return ['A little more power', 'Keep pulling down to the green line.'];
+    }
+    if (mode !== 'address') return ['Watch your shot', 'Wait for the ball to stop.'];
+    if (!ready) return ['Reading your next shot', 'Wait for the setup button.'];
+    if (!matched) return ['Tap Set club & aim', 'Then swing the club yourself.'];
+    if (lastRatio && Math.abs(Math.log(lastRatio / ideal)) > 0.2) return ['Pull down to the green line', lastRatio < ideal ? 'Next time, swipe up faster.' : 'Next time, pull down a little faster or swipe up slower.'];
+    return ['Pull down slowly', 'Stop at the green line, then swipe straight up.'];
+  };
   function setupForMe() {
+    if (busy || tr.sw || !S.train) return;
     const r = tr.rec;
     if (!r || tr.rKey !== posKey()) { status('Caddie is still working out this shot'); return; }
     if (ST.mode !== 'address') { status('Wait until you are standing over the ball'); return; }
     if (!setClub(r.ci)) { status("Couldn't switch club"); return; }
-    aimTo(r.aim); status('Set up: ' + recText(r) + '. Now swipe.');
+    aimTo(r.aim); tr.target = { p: r.p, out: r.out }; tr.tKey = setKey(); tr.last = null; status('Club and aim are set. Pull down to the green line.'); paint();
   }
 
   /* ---------- UI (shadow DOM so the game's CSS can't touch it) ---------- */
@@ -349,23 +369,26 @@
     '.st{margin-top:8px;font-size:12px;line-height:1.35;min-height:32px;color:#d9e8d2}' +
     '.pill{display:none;background:rgba(18,24,20,.92);color:#ffcc00;font-weight:700;border-radius:20px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.4)}' +
     '.mini .card{display:none}.mini .pill{display:block}' +
-    '.coach{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 150px);width:min(330px,92vw);background:rgba(0,0,0,.62);color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;pointer-events:none;display:none}' +
-    '.coach.on{display:block}.bar{position:relative;height:10px;background:rgba(255,255,255,.18);border-radius:5px;margin:6px 0}.bar i{position:absolute;left:0;top:0;bottom:0;background:#ffcc00;border-radius:5px}.bar u{position:absolute;top:-4px;bottom:-4px;width:3px;background:#4ee07a;border-radius:2px}' +
+    '.coach{position:fixed;inset:0;pointer-events:none;display:none;color:#fff;font-size:13px}' +
+    '.coach.on{display:block}.coach-note{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 130px);width:min(245px,calc(100vw - 112px));background:rgba(12,22,16,.88);border-radius:10px;text-align:center;padding:8px;line-height:1.25}.coach-note b{display:block;font-size:14px;color:#f5f8ef}.coach-note span{display:block;font-size:11px;margin-top:4px;color:#e5ede0}' +
+    '.quick{position:absolute;right:max(8px,env(safe-area-inset-right));top:54%;width:90px;min-height:48px;padding:8px 5px;font-weight:700;background:#ffcc00;color:#192014;box-shadow:0 3px 12px #0005;pointer-events:auto;touch-action:manipulation}.quick:disabled{opacity:.65;pointer-events:none}.quick[hidden]{display:none}' +
+    '.meter{position:absolute;left:max(6px,env(safe-area-inset-left));top:39%;background:rgba(12,22,16,.9);border-radius:9px;width:48px;display:flex;flex-direction:column;align-items:center;padding:6px 4px;gap:4px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}.meter-track{height:clamp(84px,23vh,200px);width:14px;position:relative;background:#4c5b50;border-radius:7px}.meter-fill{position:absolute;bottom:0;left:0;right:0;background:#ffcc00;border-radius:7px;max-height:100%}.meter-mark{position:absolute;left:-5px;right:-5px;height:3px;background:#65f18a;border-radius:2px;transform:translateY(50%)}.meter-mark[hidden]{display:none}.meter-value{font-size:11px}.meter-target{font-size:9px;color:#85f4a0}.meter.hit .meter-fill{background:#65f18a}' +
+    '@media(max-height:480px){.meter{top:30%}.meter-track{height:clamp(55px,20vh,100px)}.coach-note{bottom:90px}.quick{top:44%}}' +
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot 1.1 exp</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 1.2 exp</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
-    '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
+    '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Use the shortcut on the right. Watch the power meter on the left. Pull down to the green line, then swipe straight up.</div></div>' +
     '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div class="small">Practice misses: past courses only. Use automation only where allowed.</div><div class="row small">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
-    '<div class=coach data-v=coach></div>';
+    '<div class=coach data-v=coach><div class=meter><span>POWER</span><div class=meter-track><i class=meter-fill></i><u class=meter-mark hidden></u></div><span class=meter-value>0%</span><span class=meter-target>--</span></div><button class=quick data-a=setupQuick hidden>Set club &amp; aim</button><div class=coach-note aria-live=polite><b></b><span></span></div></div>';
   document.body.appendChild(host);
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
-  const wrap = q('.wrap'), coach = q('[data-v=coach]');
+  const wrap = q('.wrap'), coach = q('[data-v=coach]'), quick = q('[data-a=setupQuick]'), meter = q('.meter'), fill = q('.meter-fill'), mark = q('.meter-mark'), meterValue = q('.meter-value'), meterTarget = q('.meter-target'), noteTitle = q('.coach-note b'), noteDetail = q('.coach-note span');
   for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'keydown', 'keyup', 'click', 'wheel']) host.addEventListener(t, e => e.stopPropagation());
   const place = () => { const r = host.getBoundingClientRect(); const x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y; host.style.left = clamp(x, 4, Math.max(4, innerWidth - Math.max(60, r.width) - 4)) + 'px'; host.style.top = clamp(y, 4, Math.max(4, innerHeight - 60)) + 'px'; };
   function status(t) { q('[data-v=status]').textContent = t; }
@@ -386,15 +409,15 @@
     q('[data-v=warmn]').textContent = n >= N ? 'done (' + n + ')' : n + '/' + N;
     const fresh = tr.rec && tr.rKey === posKey();
     q('[data-v=rec]').textContent = !S.train ? 'Turn the overlay on and stand over the ball.' : fresh ? recText(tr.rec) : ST.mode === 'address' ? 'Reading the shot… ' + (tr.prog || '') : 'Waiting for your next shot';
-    q('[data-a=setup]').disabled = !S.train || !fresh || ST.mode !== 'address';
+    q('[data-a=setup]').disabled = busy || !S.train || !fresh || ST.mode !== 'address';
   }
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.t) { shotEpoch++; S.tab = b.dataset.t; save(); paint(); return; }
+    if (b.dataset.t) { shotEpoch++; S.tab = b.dataset.t; if (S.tab === 'train') { S.train = true; S.autoplay = false; } save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
-    else if (a === 'setup') setupForMe();
+    else if (a === 'setup' || a === 'setupQuick') setupForMe();
     else if (a === 'min') { S.min = true; save(); paint(); }
     else if (a === 'max') { S.min = false; save(); paint(); place(); }
     else if (a === 'close') { shotEpoch++; S.autoplay = false; S.train = false; host.style.display = 'none'; }
@@ -432,26 +455,28 @@
   }, 250);
   const coachLoop = () => {
     requestAnimationFrame(coachLoop);
-    const on = S.train && host.style.display !== 'none' && (ST.mode === 'address' || ST.mode === 'swipe' || ST.mode === 'swing' || ST.mode === 'flight' || ST.mode === 'settle');
+    const on = S.train && S.tab === 'train' && host.style.display !== 'none' && (ST.mode === 'address' || ST.mode === 'swipe' || ST.mode === 'swing' || ST.mode === 'flight' || ST.mode === 'settle');
     coach.classList.toggle('on', on); if (!on) return;
-    const s = tr.sw, putt = ST.club === PT, ideal = putt ? 2 : 3.2, L = backLen(putt), tg = tr.target;
-    const pw = s && s.phase !== 'pending' ? (s.maxY - s.y0) / L : tr.last ? tr.last.power : 0;
-    let h = '';
-    if (!s && ST.mode === 'address') {
-      const r = tr.rec && tr.rKey === posKey() ? tr.rec : null;
-      if (r) {
-        const same = ST.club === r.ci && Math.abs(ST.aim - r.aim) < 0.004;
-        h += '<div><b style="color:#ffcc00">Caddie:</b> ' + recText(r) + '</div>' + (same ? '<div class="small good">Club and aim are set. Swipe to the green mark.</div>' : '<div class=small>Your club or aim is different. Tap "Set club + aim for me", or swing your own way to the green mark.</div>');
-      } else h += '<div class=small><b style="color:#ffcc00">Caddie:</b> reading the shot… ' + (tr.prog || '') + '</div>';
-    }
-    h += '<div class=row style="margin:0"><b>Power ' + (pw * 100).toFixed(1) + '%</b><span style="flex:1"></span><span>' + (tg ? 'needs ' + (tg.p * 100).toFixed(1) + '%' : tr.calc ? 'working…' : '') + '</span></div>';
-    h += '<div class=bar><i style="width:' + clamp(pw / 1.12 * 100, 0, 100) + '%"></i>' + (tg ? '<u style="left:' + clamp(tg.p / 1.12 * 100, 0, 100) + '%"></u>' : '') + '</div>';
-    if (s && s.phase === 'back') h += '<div>Backswing ' + ((performance.now() - s.tb0) / 1000).toFixed(2) + 's → then swipe up in about ' + ((performance.now() - s.tb0) / 1000 / ideal).toFixed(2) + 's</div>';
-    else if (s && s.phase === 'down') h += '<div>Swipe up! aim for ' + ((s.tTop - s.tb0) / 1000 / ideal).toFixed(2) + 's</div>';
-    else if (tr.last) { const r = tr.last.ratio, id = tr.last.putt ? 2 : 3.2, ok = Math.abs(Math.log(r / id)) <= 0.2; h += '<div>Last tempo <b class=' + (ok ? 'good' : 'bad') + '>' + r.toFixed(1) + ' : 1</b> (aim ' + id + ')' + (ok ? '' : r < id ? ' · swipe up quicker' : ' · pull back slower') + (W0.__lastNum ? ' · ' + W0.__lastNum : '') + '</div>'; }
-    else h += '<div class=small>Pull down to start. Target: ' + (tg ? tg.out : '…') + '</div>';
-    if (tg && !s) h += '<div class=small>At the green mark: ' + tg.out + '</div>';
-    coach.innerHTML = h;
+    const s = tr.sw, putt = ST.club === PT, ideal = putt ? 2 : 3.2, L = backLen(putt);
+    const r = tr.rec && tr.rKey === posKey() ? tr.rec : null;
+    const matched = setupMatches(r);
+    const tg = tr.target && tr.tKey === setKey() ? tr.target : matched ? r : null;
+    const pw = s && s.phase !== 'pending' ? (s.maxY - s.y0) / L : ST.mode === 'address' ? 0 : tr.last ? tr.last.power : 0;
+    const p = tg ? tg.p : null;
+    quick.hidden = ST.mode !== 'address' || !!s;
+    quick.disabled = busy || !r;
+    const quickLabel = !r ? 'Finding shot…' : matched ? 'Club & aim set' : 'Set club & aim';
+    if (quick.textContent !== quickLabel) quick.textContent = quickLabel;
+    fill.style.height = clamp(pw / 1.12 * 100, 0, 100) + '%';
+    mark.hidden = p == null;
+    if (p != null) mark.style.bottom = clamp(p / 1.12 * 100, 0, 100) + '%';
+    meter.classList.toggle('hit', p != null && !!s && Math.abs(pw - p) <= .015);
+    const value = Math.round(pw * 100) + '%', targetLabel = p == null ? 'Wait' : 'Goal ' + Math.round(p * 100) + '%';
+    if (meterValue.textContent !== value) meterValue.textContent = value;
+    if (meterTarget.textContent !== targetLabel) meterTarget.textContent = targetLabel;
+    const instruction = caddieInstruction(s && s.phase, pw, p, matched, !!r, ST.mode, tr.last && tr.last.putt === putt ? tr.last.ratio : 0, ideal);
+    if (noteTitle.textContent !== instruction[0]) noteTitle.textContent = instruction[0];
+    if (noteDetail.textContent !== instruction[1]) noteDetail.textContent = instruction[1];
   };
   requestAnimationFrame(coachLoop);
 
