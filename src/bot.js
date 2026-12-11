@@ -282,8 +282,16 @@
   gl.addEventListener('pointerdown', e => {
     if (!S.train || S.tab !== 'train' || e.pointerId === 7 || e.pointerId === 8 || e.pointerId === 9 || ST.mode !== 'address') return;
     const t = performance.now();
-    tr.sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, maxY: e.clientY, prevT: t, tb0: t, tTop: t, phase: 'pending', putt: ST.club === PT };
+    const rec = tr.rec && tr.rKey === posKey() && setupMatches(tr.rec) ? tr.rec : null;
+    const target = tr.target && tr.tKey === setKey() ? tr.target : rec;
+    tr.sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, maxY: e.clientY, prevT: t, tb0: t, tTop: t, phase: 'pending', putt: ST.club === PT, goal: target ? target.p : null, L: backLen(ST.club === PT), lastY: e.clientY };
   }, true);
+  function finishCoachSwing(s, t, x, y) {
+    if (s.phase !== 'down') return;
+    const tb = Math.max(0.001, (s.tTop - s.tb0) / 1000), td = Math.max(0.001, (t - s.tTop) / 1000);
+    tr.last = { ratio: tb / td, tb, td, putt: s.putt, power: (s.maxY - s.y0) / s.L, goal: s.goal, sideways: x - s.x0, completed: y <= s.y0 + 5 };
+    tr.sw = null;
+  }
   addEventListener('pointermove', e => {
     const s = tr.sw; if (!s || e.pointerId !== s.id) return;
     const t = performance.now(), x = e.clientX, y = e.clientY;
@@ -293,14 +301,18 @@
       if (dy > 10) { s.phase = 'back'; s.tb0 = s.prevT; s.maxY = y; s.tTop = t; }
     } else if (s.phase === 'back') {
       if (y >= s.maxY) { s.maxY = y; s.tTop = t; }
-      if (y < s.maxY - 14) s.phase = 'down';
-    } else if (y <= s.y0) {
-      const tb = (s.tTop - s.tb0) / 1000, td = Math.max(0.001, (t - s.tTop) / 1000);
-      tr.last = { ratio: tb / td, tb, td, putt: s.putt, power: (s.maxY - s.y0) / backLen(s.putt) }; tr.sw = null; return;
+      if (y < s.maxY - Math.min(14, Math.max(3, (s.maxY - s.y0) * 0.2))) s.phase = 'down';
     }
-    s.prevT = t;
+    if (s.phase === 'down' && y <= s.y0) { finishCoachSwing(s, t, x, y); return; }
+    s.prevT = t; s.lastY = y;
   }, true);
-  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, e => { if (tr.sw && e.pointerId === tr.sw.id) tr.sw = null; }, true);
+  addEventListener('pointerup', e => {
+    const s = tr.sw; if (!s || e.pointerId !== s.id) return;
+    if (s.phase === 'down') finishCoachSwing(s, performance.now(), e.clientX, e.clientY);
+    else if (s.phase === 'back') tr.last = { incomplete: true, putt: s.putt, power: (s.maxY - s.y0) / s.L, goal: s.goal };
+    tr.sw = null;
+  }, true);
+  addEventListener('pointercancel', e => { if (tr.sw && e.pointerId === tr.sw.id) tr.sw = null; }, true);
   /* caddie: best club/aim/power for this spot (tr.rec), and the power your current setup needs (tr.target) */
   const posKey = () => { const H = T.hole(); return H && ST.ball ? [H.day, H.no, ST.ball.x.toFixed(2), ST.ball.z.toFixed(2), ST.log ? ST.log.length : 0].join() : ''; };
   const setKey = () => [ST.club, ST.aim.toFixed(3), posKey()].join();
@@ -327,19 +339,32 @@
     return 'Use the ' + name + '. Tap Set club & aim, then pull down to the green line.';
   };
   const setupMatches = r => !!r && ST.club === r.ci && Math.abs(ST.aim - r.aim) < 0.004;
-  const caddieInstruction = (phase, power, target, matched, ready, mode, lastRatio, ideal) => {
-    if (phase === 'down') return ['Swipe straight up!', 'Keep your finger moving smoothly.'];
+  const swingFeedback = last => {
+    if (!last) return '';
+    if (last.incomplete || !last.completed) return 'Finish the swipe all the way back to where you started before lifting your finger.';
+    if (Math.abs(last.sideways) > 15) return 'Keep your swipe in a straight line next time.';
+    if (last.td > (last.putt ? 0.75 : 0.45)) return 'Your upward swipe was too slow. Swipe up faster next time.';
+    if (last.ratio < (last.putt ? 2 : 3.2) * Math.exp(-0.2)) return 'Your upward swipe was too slow for your pullback. Pull down slower, then swipe up quickly.';
+    if (last.ratio > (last.putt ? 2 : 3.2) * Math.exp(0.2)) return 'Your upward swipe was too fast for your pullback. Use a smoother upward motion.';
+    if (last.goal != null && last.power > last.goal + 0.025) return 'Too much power last time. Start your upward swipe sooner.';
+    if (last.goal != null && last.power < last.goal - 0.025) return 'Not enough power last time. Pull farther down before swiping up.';
+    return 'Good measured swing. Repeat that smooth motion.';
+  };
+  const caddieInstruction = (phase, power, target, matched, ready, mode, last, putt, elapsed, next) => {
+    const backTime = putt ? 0.4 : 0.64, downTime = putt ? 0.2 : 0.2;
+    const feedback = swingFeedback(last);
+    if (phase === 'down') return ['Keep swiping UP!', 'Return to your starting point in about ' + downTime.toFixed(1) + ' sec, then lift your finger.'];
     if (phase === 'back') {
-      if (!target) return ['Pull down slowly', 'Wait for the green line before your next shot.'];
-      if (power > target + 0.015) return ['A little less power', 'Pull back toward the green line.'];
-      if (power >= target - 0.015) return ['Swipe straight up now!', 'Keep it smooth and quick.'];
-      return ['A little more power', 'Keep pulling down to the green line.'];
+      if (target == null) return ['Pull down smoothly', 'Reverse direction smoothly; use the target line on your next shot.'];
+      if (power > target + 0.025) return ['Too much power — swipe UP', 'You already passed the target. Start the upward swipe sooner next time.'];
+      if (power >= target - 0.015) return ['Swipe UP now!', 'Quick, straight motion. Do not pause or lift early.'];
+      return ['Keep pulling DOWN', Math.max(0, Math.round((target - power) * 100)) + '% more power to the green line. Aim for about ' + backTime.toFixed(1) + ' sec total down.'];
     }
-    if (mode !== 'address') return ['Watch your shot', 'Wait for the ball to stop.'];
-    if (!ready) return ['Reading your next shot', 'Wait for the setup button.'];
-    if (!matched) return ['Tap Set club & aim', 'Then swing the club yourself.'];
-    if (lastRatio && Math.abs(Math.log(lastRatio / ideal)) > 0.2) return ['Pull down to the green line', lastRatio < ideal ? 'Next time, swipe up faster.' : 'Next time, pull down a little faster or swipe up slower.'];
-    return ['Pull down slowly', 'Stop at the green line, then swipe straight up.'];
+    if (next) return ['Tap Next', feedback || 'Move on to the next shot.'];
+    if (mode !== 'address') return [feedback ? 'Last swing feedback' : 'Shot in progress', feedback || 'For the next shot: slow pull down, quick swipe up.'];
+    if (!ready) return ['Preparing your next shot', feedback || 'Use the right-side setup button when it becomes available.'];
+    if (!matched) return ['Tap Set club & aim', feedback || 'Then pull down to the green line and swipe up.'];
+    return ['Pull DOWN, then swipe UP', feedback || 'Down in about ' + backTime.toFixed(1) + ' sec; up in about ' + downTime.toFixed(1) + ' sec.'];
   };
   function setupForMe() {
     if (busy || tr.sw || !S.train || S.tab !== 'train') return;
@@ -347,7 +372,7 @@
     if (!r || tr.rKey !== posKey()) { status('Caddie is still working out this shot'); return; }
     if (ST.mode !== 'address') { status('Wait until you are standing over the ball'); return; }
     if (!setClub(r.ci)) { status("Couldn't switch club"); return; }
-    aimTo(r.aim); tr.target = { p: r.p, out: r.out }; tr.tKey = setKey(); tr.last = null; status('Club and aim are set. Pull down to the green line.'); paint();
+    aimTo(r.aim); tr.target = { p: r.p, out: r.out }; tr.tKey = setKey(); status('Club and aim are set. Pull down to the green line.'); paint();
   }
 
   /* ---------- UI (shadow DOM so the game's CSS can't touch it) ---------- */
@@ -377,7 +402,7 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot 1.2 exp</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 1.3 exp</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
@@ -454,7 +479,7 @@
     apSince = 0;
     const nb = $('nextBtn'); if (ST.mode === 'done' && nb && nb.offsetParent) nb.click();
   }, 250);
-  const caddieVisible = (enabled, tab, display, mode) => !!enabled && tab === 'train' && display !== 'none' && ['address', 'swipe', 'swing', 'flight', 'settle'].includes(mode);
+  const caddieVisible = (enabled, tab, display, mode) => !!enabled && tab === 'train' && display !== 'none' && ['address', 'swipe', 'swing', 'flight', 'settle', 'done'].includes(mode);
   const coachLoop = () => {
     requestAnimationFrame(coachLoop);
     const on = caddieVisible(S.train, S.tab, host.style.display, ST.mode);
@@ -464,7 +489,7 @@
     const matched = setupMatches(r);
     const tg = tr.target && tr.tKey === setKey() ? tr.target : matched ? r : null;
     const pw = s && s.phase !== 'pending' ? (s.maxY - s.y0) / L : ST.mode === 'address' ? 0 : tr.last ? tr.last.power : 0;
-    const p = tg ? tg.p : null;
+    const p = s ? s.goal : tg ? tg.p : null;
     quick.hidden = ST.mode !== 'address' || !!s;
     quick.disabled = busy || !r;
     const quickLabel = !r ? 'Finding shot…' : matched ? 'Club & aim set' : 'Set club & aim';
@@ -476,7 +501,8 @@
     const value = Math.round(pw * 100) + '%', targetLabel = p == null ? 'Wait' : 'Goal ' + Math.round(p * 100) + '%';
     if (meterValue.textContent !== value) meterValue.textContent = value;
     if (meterTarget.textContent !== targetLabel) meterTarget.textContent = targetLabel;
-    const instruction = caddieInstruction(s && s.phase, pw, p, matched, !!r, ST.mode, tr.last && tr.last.putt === putt ? tr.last.ratio : 0, ideal);
+    const nextButton = $('nextBtn'), next = !!(nextButton && nextButton.offsetParent && !nextButton.disabled && ST.mode !== 'address' && !s);
+    const instruction = caddieInstruction(s && s.phase, pw, p, matched, !!r, ST.mode, tr.last, putt, s ? (performance.now() - s.tb0) / 1000 : 0, next);
     if (noteTitle.textContent !== instruction[0]) noteTitle.textContent = instruction[0];
     if (noteDetail.textContent !== instruction[1]) noteDetail.textContent = instruction[1];
   };
