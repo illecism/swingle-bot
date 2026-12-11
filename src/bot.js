@@ -381,45 +381,49 @@
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<style>' +
     '*{box-sizing:border-box;font-family:-apple-system,system-ui,sans-serif}' +
-    '.card{width:232px;background:rgba(18,24,20,.92);color:#f2f5ef;border-radius:14px;padding:9px;box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:12.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}' +
-    '.hd{display:flex;align-items:center;gap:6px;margin-bottom:8px;touch-action:none;cursor:move}.hd b{flex:1;font-size:14px}' +
-    'button{font:inherit;color:inherit;background:#2d3a31;border:0;border-radius:9px;padding:6px 9px;min-height:32px}' +
+    '.wrap{position:relative;z-index:2}.card{width:min(268px,calc(100vw - 16px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;background:rgba(15,25,21,.97);color:#f2f5ef;border:1px solid #43534a;border-radius:16px;padding:12px;box-shadow:0 8px 28px #0006;font-size:13px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}' +
+    '.hd{display:flex;align-items:center;gap:6px;margin-bottom:12px;touch-action:none;cursor:move}.brand{flex:1;min-width:0}.brand b{display:block;font-size:15px;letter-spacing:-.3px}.brand span{display:block;color:#aab9af;font-size:10px;margin-top:2px}.hd button{width:34px;height:36px;padding:0;font-size:18px}' +
+    'button{font:inherit;color:inherit;background:#293a31;border:1px solid transparent;border-radius:9px;padding:7px 10px;min-height:36px;touch-action:manipulation}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ffcc00;outline-offset:2px}' +
     'button:active{filter:brightness(1.3)}.big{width:100%;background:#ffcc00;color:#1b1b1b;font-weight:700;font-size:14px;min-height:40px;margin-top:6px}.big[disabled]{opacity:.5}' +
-    '.tabs{display:flex;gap:4px;margin-bottom:8px}.tabs button{flex:1;padding:6px 0}.tabs button.on{background:#ffcc00;color:#1b1b1b;font-weight:700}' +
-    '.pane{display:none}.pane.on{display:block}.row{display:flex;align-items:center;gap:8px;margin:6px 0}.row input[type=range]{flex:1}' +
+    '.tabs{display:flex;gap:3px;margin-bottom:12px;padding:3px;background:#0d1712;border-radius:10px}.tabs button{flex:1;padding:6px 0;background:transparent;color:#becbc3}.tabs button.on{background:#374c40;color:#fff;font-weight:700;border-color:#597366}' +
+    '.pane{display:none}.pane.on{display:block}.row{display:flex;align-items:center;gap:8px;margin:7px 0;min-height:30px}.row input[type=range]{flex:1;min-width:0;accent-color:#ffcc00}.row input[type=checkbox]{flex:none;margin:0 2px 0 0}.row:has(input:disabled){opacity:.55}.mode-title{font-size:14px;font-weight:700;margin:2px 0 4px}' +
     'input[type=checkbox]{width:20px;height:20px;accent-color:#ffcc00}input[type=number]{width:64px;font:inherit;padding:4px;border-radius:6px;border:0}' +
-    '.small{font-size:11.5px;opacity:.75;line-height:1.35}.hum{border-top:1px solid rgba(255,255,255,.12);margin-top:8px;padding-top:4px}' +
+    '.small{font-size:11.5px;color:#b9c8be;line-height:1.4}.hum{border-top:1px solid #384a40;margin-top:12px;padding-top:6px}.hum summary{cursor:pointer;font-weight:600;color:#d5e2d9;padding:7px 0;min-height:34px}.advanced-body{padding:2px 0 0}.warm-row{flex-wrap:wrap;gap:5px}.warm-row input{max-width:62px}.warm-row button{min-height:32px;font-size:11px}.hum .small{margin:4px 0}' +
     '.tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:#3b463e}.tag.ok{background:#2f6b3a}.tag.off{background:#6b3a2f}' +
     '.rec{margin:6px 0;padding:7px 8px;border-radius:9px;background:#24302a;font-size:12.5px;line-height:1.35;min-height:34px}' +
-    '.st{margin-top:8px;font-size:12px;line-height:1.35;min-height:32px;color:#d9e8d2}' +
-    '.pill{display:none;background:rgba(18,24,20,.92);color:#ffcc00;font-weight:700;border-radius:20px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.4)}' +
+    '.st{margin-top:10px;font-size:11px;line-height:1.4;color:#b8c8bc;background:#0d1712;padding:8px 9px;border-radius:9px;overflow-wrap:anywhere;max-height:72px;overflow:auto}' +
+    '.pill{display:none;background:rgba(15,25,21,.94);color:#f7f9f4;font-weight:700;border:1px solid #617467;border-radius:20px;padding:8px 12px;min-height:40px;box-shadow:0 4px 14px #0005}.pill small{font-weight:400;color:#b8c8bc;margin-left:5px}' +
     '.mini .card{display:none}.mini .pill{display:block}' +
-    '.coach{position:fixed;inset:0;pointer-events:none;display:none;color:#fff;font-size:13px}' +
-    '.coach.on{display:block}.coach-note{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 130px);width:min(245px,calc(100vw - 112px));background:rgba(12,22,16,.88);border-radius:10px;text-align:center;padding:8px;line-height:1.25}.coach-note b{display:block;font-size:14px;color:#f5f8ef}.coach-note span{display:block;font-size:11px;margin-top:4px;color:#e5ede0}' +
-    '.quick{position:absolute;right:max(8px,env(safe-area-inset-right));top:54%;width:90px;min-height:48px;padding:8px 5px;font-weight:700;background:#ffcc00;color:#192014;box-shadow:0 3px 12px #0005;pointer-events:auto;touch-action:manipulation}.quick:disabled{opacity:.65;pointer-events:none}.quick[hidden]{display:none}' +
-    '.meter{position:absolute;left:max(6px,env(safe-area-inset-left));top:39%;background:rgba(12,22,16,.9);border-radius:9px;width:48px;display:flex;flex-direction:column;align-items:center;padding:6px 4px;gap:4px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}.meter-track{height:clamp(84px,23vh,200px);width:14px;position:relative;background:#4c5b50;border-radius:7px}.meter-fill{position:absolute;bottom:0;left:0;right:0;background:#ffcc00;border-radius:7px;max-height:100%}.meter-mark{position:absolute;left:-5px;right:-5px;height:3px;background:#65f18a;border-radius:2px;transform:translateY(50%)}.meter-mark[hidden]{display:none}.meter-value{font-size:11px}.meter-target{font-size:9px;color:#85f4a0}.meter.hit .meter-fill{background:#65f18a}' +
+    '.coach{position:fixed;inset:0;z-index:1;pointer-events:none;display:none;color:#fff;font-size:13px}' +
+    '.coach.on{display:block}.coach-note{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 130px);width:min(260px,calc(100vw - 112px));background:rgba(12,22,16,.92);border:1px solid #526257;border-radius:12px;text-align:center;padding:8px 10px;line-height:1.3}.coach-note b{display:block;font-size:14px;color:#f5f8ef}.coach-note span{display:block;font-size:11px;margin-top:4px;color:#e5ede0}' +
+    '.quick{position:absolute;right:max(8px,env(safe-area-inset-right));top:54%;width:86px;min-height:48px;padding:8px 5px;font-weight:700;background:#ffcc00;color:#192014;border-radius:12px;box-shadow:0 3px 12px #0005;pointer-events:auto;touch-action:manipulation}.quick:disabled{opacity:.65;pointer-events:none}.quick[hidden]{display:none}.quick.is-set{background:#223d2d;color:#b7f3c8;border:1px solid #6a9b7a}' +
+    '.meter{position:absolute;left:max(6px,env(safe-area-inset-left));top:39%;background:rgba(12,22,16,.9);border-radius:9px;width:50px;display:flex;flex-direction:column;align-items:center;padding:7px 4px;gap:4px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}.meter-track{height:clamp(84px,23vh,200px);width:14px;position:relative;background:#4c5b50;border-radius:7px}.meter-fill{position:absolute;bottom:0;left:0;right:0;background:#ffcc00;border-radius:7px;max-height:100%}.meter-mark{position:absolute;left:-5px;right:-5px;height:3px;background:#65f18a;border-radius:2px;transform:translateY(50%)}.meter-mark[hidden]{display:none}.meter-value{font-size:11px}.meter-target{font-size:9px;color:#85f4a0}.meter.hit .meter-fill{background:#65f18a}' +
     '@media(max-height:480px){.meter{top:30%}.meter-track{height:clamp(55px,20vh,100px)}.coach-note{bottom:90px}.quick{top:44%}}' +
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot 1.3 exp</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.4 experimental</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
-    '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
-    '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
-    '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Use the shortcut on the right. Watch the power meter on the left. Pull down to the green line, then swipe straight up.</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div class="small">Practice misses: past courses only. Use automation only where allowed.</div><div class="row small">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div>' +
+    '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
+    '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
+    '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
+    '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div>' +
-    '<button class=pill data-a=max>⛳ Bot</button></div>' +
+    '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
     '<div class=coach data-v=coach><div class=meter><span>POWER</span><div class=meter-track><i class=meter-fill></i><u class=meter-mark hidden></u></div><span class=meter-value>0%</span><span class=meter-target>--</span></div><button class=quick data-a=setupQuick hidden>Set club &amp; aim</button><div class=coach-note aria-live=polite><b></b><span></span></div></div>';
   document.body.appendChild(host);
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
   const wrap = q('.wrap'), coach = q('[data-v=coach]'), quick = q('[data-a=setupQuick]'), meter = q('.meter'), fill = q('.meter-fill'), mark = q('.meter-mark'), meterValue = q('.meter-value'), meterTarget = q('.meter-target'), noteTitle = q('.coach-note b'), noteDetail = q('.coach-note span');
   for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'keydown', 'keyup', 'click', 'wheel']) host.addEventListener(t, e => e.stopPropagation());
-  const place = () => { const r = host.getBoundingClientRect(); const x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y; host.style.left = clamp(x, 4, Math.max(4, innerWidth - Math.max(60, r.width) - 4)) + 'px'; host.style.top = clamp(y, 4, Math.max(4, innerHeight - 60)) + 'px'; };
+  const panelBounds = (x, y, w, h, vw, vh) => [clamp(x, 4, Math.max(4, vw - w - 4)), clamp(y, 4, Math.max(4, vh - h - 4))];
+  const place = () => { const r = wrap.getBoundingClientRect(); const x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y; const [left, top] = panelBounds(x, y, Math.max(60, r.width), Math.max(40, r.height), innerWidth, innerHeight); host.style.left = left + 'px'; host.style.top = top + 'px'; };
   function status(t) { q('[data-v=status]').textContent = t; }
   function paint() {
     wrap.classList.toggle('mini', !!S.min);
-    qa('[data-t]').forEach(b => b.classList.toggle('on', b.dataset.t === S.tab));
+    qa('[data-t]').forEach(b => { const on = b.dataset.t === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    q('[data-v=pillMode]').textContent = S.tab === 'train' ? 'Caddie' : S.tab === 'assist' ? 'Assist' : 'Auto';
+    q('[data-v=caddieDetails]').hidden = !S.train;
+    q('[data-v=warmDetails]').hidden = !S.human || !S.practiceErrors;
     qa('[data-p]').forEach(p => p.classList.toggle('on', p.dataset.p === S.tab));
     qa('[data-k]').forEach(i => { const k = i.dataset.k; if (i.type === 'checkbox') i.checked = !!S[k]; else if (root.activeElement !== i) i.value = S[k]; });
     q('[data-v=pow]').textContent = (+S.pow).toFixed(1) + '%';
@@ -443,7 +447,7 @@
     if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
     else if (a === 'setup' || a === 'setupQuick') setupForMe();
-    else if (a === 'min') { S.min = true; save(); paint(); }
+    else if (a === 'min') { S.min = true; save(); paint(); place(); }
     else if (a === 'max') { S.min = false; save(); paint(); place(); }
     else if (a === 'close') { shotEpoch++; S.autoplay = false; S.train = false; host.style.display = 'none'; }
     else if (a === 'reset') { store.set('hum_n', 0); paint(); }
@@ -462,6 +466,7 @@
     h.addEventListener('pointermove', e => { if (!d) return; S.x = d.l + e.clientX - d.x; S.y = d.t + e.clientY - d.y; place(); });
     h.addEventListener('pointerup', () => { if (d) { d = null; save(); } }); }
   addEventListener('resize', place);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(place).observe(wrap);
 
   /* ---------- loops: auto-play, trainer HUD, status ---------- */
   let apSince = 0;
@@ -494,6 +499,7 @@
     quick.disabled = busy || !r;
     const quickLabel = !r ? 'Finding shot…' : matched ? 'Club & aim set' : 'Set club & aim';
     if (quick.textContent !== quickLabel) quick.textContent = quickLabel;
+    quick.classList.toggle('is-set', !!matched);
     fill.style.height = clamp(pw / 1.12 * 100, 0, 100) + '%';
     mark.hidden = p == null;
     if (p != null) mark.style.bottom = clamp(p / 1.12 * 100, 0, 100) + '%';
