@@ -1,5 +1,7 @@
 # Swingle Bot
 
+> **v1.1 experimental branch:** Install from [dist/bookmarklet.experimental.txt](dist/bookmarklet.experimental.txt), not the old stable bundle. The experimental bookmarklet is generated directly from the source without minification. Reload the game before testing to unload an existing bot instance. Human mode is selectable on any course; use automation only where permitted. Precision search is optional and retains the normal planner's best result before exploring additional candidates. Practice misses are optional and restricted to past courses. No guaranteed hole-in-one or perfect round. JavaScript parsing and focused mock-physics tests passed; live Safari gameplay is not yet validated.
+
 A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each shot, it runs the shot through the game's own physics code, so it knows where the ball will finish before it's hit.
 
 ## Install on iPhone (Safari)
@@ -18,7 +20,7 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 | **Auto** | Picks the club, aim and power, then swings cleanly: 3.2 : 1 tempo on full swings, 2 : 1 on putts. *Auto-play* plays the whole round. |
 | **Assist** | You aim and pick the club with the game's controls, and the bot does the swipe. *Auto power* chooses the power, or you set it with the slider. |
 | **Caddie** | You swing yourself. An overlay shows the best club, aim and power, and where the ball will finish. *Set club + aim for me* sets them up. A live power bar and tempo coach run while you swipe. |
-| **Human mode** | Adds tempo jitter of ±0.05–0.1, curve on most shots, and a warm-up of misses that fades out over a set number of shots (200 by default). **Past courses only:** it switches itself off on today's course. |
+| **Human mode** | Adds tempo and swing-path variation modeled before planning; optional practice misses fade over the configured warm-up count (200 by default). Intentional warm-up misses are now separately optional and restricted to past courses. The Human Mode toggle itself is available on any course. |
 
 Scores from Auto, Assist and Caddie on today's course count on the daily leaderboard. Past courses are practice only.
 
