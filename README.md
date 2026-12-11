@@ -1,12 +1,12 @@
 # Swingle Bot
 
-> **v1.1 experimental branch:** Install from [dist/bookmarklet.experimental.txt](dist/bookmarklet.experimental.txt), not the old stable bundle. The experimental bookmarklet is generated directly from the source without minification. Reload the game before testing to unload an existing bot instance. Human mode is selectable on any course; use automation only where permitted. Precision search is optional and retains the normal planner's best result before exploring additional candidates. Practice misses are optional and restricted to past courses. No guaranteed hole-in-one or perfect round. JavaScript parsing and focused mock-physics tests passed; live Safari gameplay is not yet validated.
+> **v1.2 experimental branch:** Install from [dist/bookmarklet.experimental.txt](dist/bookmarklet.experimental.txt), not the old stable bundle. The experimental bookmarklet is generated directly from the source without minification. Reload the game before testing to unload an existing bot instance. Open Caddie and explicitly check Caddie overlay to show the left power meter, right setup button and plain-English swing instructions. Minimize the panel to keep these controls visible; uncheck the overlay or change tabs to hide them. Human mode is selectable on any course; use automation only where permitted. Precision search is optional and retains the normal planner's best result before exploring additional candidates. Practice misses are optional and restricted to past courses. No guaranteed hole-in-one or perfect round. JavaScript parsing and focused mock-physics tests passed; live Safari gameplay is not yet validated.
 
 A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each shot, it runs the shot through the game's own physics code, so it knows where the ball will finish before it's hit.
 
 ## Install on iPhone (Safari)
 
-1. Copy everything in [`dist/bookmarklet.txt`](dist/bookmarklet.txt). Open the file, tap **Raw**, then Select All and Copy. Or open `docs/index.html` and use its Copy button.
+1. Copy everything in [`dist/bookmarklet.experimental.txt`](dist/bookmarklet.experimental.txt). Open the file, tap **Raw**, then Select All and Copy.
 2. In Safari, open any page. Tap **Share → Add Bookmark**, name the bookmark `Swingle Bot`, and save it.
 3. Open **Bookmarks → Edit**, tap `Swingle Bot`, clear the address, paste the code, and tap **Done**.
 4. Open playswingle.com and wait for it to load. Tap the address bar, type `Swingle Bot`, and tap the bookmark. The panel opens on the left. Tapping the bookmark again brings the panel back.
