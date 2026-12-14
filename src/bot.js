@@ -433,10 +433,9 @@
       sty = withErr(sty, hd.err, putt);
     }
     const so = swipeOpt(buildSwipe(input.ci, p, sty), input.ci, c.lie);
-    if (so.mishap) return { result: 'mishap', remaining: null };
-    const out = simShot({ ...c, n: c.n + index }, input.ci, aim, so.power, so.opt);
-    const d = out.res === 'cup' ? 0 : sim.distPinAt(c.H, out.x, out.z);
-    return { result: out.res, remaining: Number.isFinite(d) ? d / YD : null };
+    const context={...c,n:c.n+index};
+    const out=so.mishap?{res:'mishap',remaining:null,landing:{x:null,z:null},tree:false,events:[],penalty:null,eventSamples:[],collisionSamples:[],eventCounts:{}}:labTrace(context,input.ci,aim,so.power,so.opt);
+    return {result:out.res,remaining:out.remaining,context,entry:{ci:input.ci,aim,p,so,out}};
   }
   // The trajectory benchmark operates on a copy of the selected course.
   // It never applies a candidate to live aim, club, or swing controls.
@@ -563,6 +562,7 @@
   }
   function labMapPoints(a,filter,stage) {
     const match=s=>stage==='all'||Number(stage)===s;
+    if(filter==='routes')return stage==='2'?[]:[...a.routes.values()].filter(r=>Number.isFinite(r.first.landing?.x)&&Number.isFinite(r.first.landing?.z)).map(r=>({x:r.first.landing.x,z:r.first.landing.z,weight:1,type:'landing',stage:1}));
     if(filter==='collision')return [...a.collisions.values()].filter(p=>match(p.stage)).map(p=>({...p,weight:p.count}));
     return a.rows.filter(r=>match(r[0])&&Number.isFinite(r[8])&&Number.isFinite(r[9])&&
       (filter==='all'||filter==='safe'&&!r[12]&&!r[13]&&!(r[14]>0)||filter==='tree'&&r[12]||filter==='hazard'&&r[13])).map(r=>({x:r[8],z:r[9],weight:1,type:r[13]?'hazard':r[12]?'tree':'landing',stage:r[0]}));
@@ -599,14 +599,20 @@
     const marker=(p,label,color)=>{if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return;const [x,y]=project(p);g.fillStyle=color;g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.fill();g.font='bold 13px system-ui';g.fillText(label,Math.min(w-95,x+7),Math.max(76,y-7));};
     const route=report?.bestTwoShotRoute;
     if(route){const path=[route.first.start,route.first.landing,route.second.landing];if(path.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z))){g.strokeStyle='#fff2a0';g.lineWidth=2;g.setLineDash([6,5]);g.beginPath();path.forEach((p,i)=>{const [x,y]=project(p);if(i)g.lineTo(x,y);else g.moveTo(x,y);});g.stroke();g.setLineDash([]);marker(path[1],'Route 1','#fff2a0');marker(path[2],'Route 2','#fff2a0');}}
+    if(filter==='routes')for(const r of a.routes.values())marker(r.first.landing,r.id,'#82e9e1');
     marker(a.start,'Start','#fff');marker(a.pin,'Pin','#ffcc55');marker(report?.closestShot?.landing,'Closest','#9fb9ff');marker(report?.bestRankedShot?.landing,'Best ranked','#82f5a7');
     g.font='13px system-ui';g.fillStyle='#dce8dd';g.fillText((filter==='collision'?'Sampled events':'Settled positions')+': '+points.reduce((n,p)=>n+p.weight,0).toLocaleString()+' | '+(style==='heat'?'Peak cell: '+max:'Dots colored by event') ,20,h-30);
     const line=Math.min(w/4,25*YD*geo.scale);g.strokeStyle='#dce8dd';g.beginPath();g.moveTo(20,h-13);g.lineTo(20+line,h-13);g.stroke();g.fillText((line/geo.scale/YD).toFixed(0)+' yd',26+line,h-8);
+    if(style==='heat'){
+      const legendX=w-190;
+      for(let i=0;i<12;i++){const t=i/11;g.fillStyle='hsl('+(205-200*t)+',90%,55%)';g.fillRect(legendX+i*12,h-19,12,8);}
+      g.fillStyle='#dce8dd';g.font='10px system-ui';g.fillText('Low',legendX-23,h-10);g.fillText('High',legendX+147,h-10);
+    }
     return {points:points.length,max};
   }
   function showLabViewer() {
     if(!lab.analytics||lab.running)return;
-    q('[data-v=labViewer]').hidden=false;updateLabViewer();
+    q('[data-v=labViewer]').hidden=false;place();q('.lab-viewer-body').scrollTop=0;q('[data-v=downloadStatus]').textContent='';updateLabViewer();
   }
   function updateLabViewer() {
     const a=lab.analytics;if(!a)return;
@@ -615,8 +621,9 @@
     const summary=labAnalyticsSummary(a);
     const hotspots=[...a.collisions.values()].filter(p=>stage==='all'||p.stage===Number(stage)).sort((a,b)=>b.count-a.count).slice(0,5);
     q('[data-v=mapStats]').textContent=summary.rows.toLocaleString()+' simulated outcomes · '+summary.missingLandings+' without valid settled coordinates. '+summary.collisionSamples.toLocaleString()+' sampled collision events. Heat density reflects search sampling, not real-world probability.\nTop reported collision cells (5 yd):\n'+(hotspots.map(p=>p.type+' | '+p.count+' samples | stage '+p.stage+' | x '+p.x.toFixed(1)+', z '+p.z.toFixed(1)).join('\n')||'None reported.');
-    const routes=[...a.routes.values()].sort((a,b)=>b.cup-a.cup||b.green-a.green||((a.closest??Infinity)-(b.closest??Infinity)));
-    q('[data-v=routeStats]').textContent=routes.length?routes.map(r=>r.id+' · '+r.first.result+' · '+(r.first.remainingYards??0).toFixed(1)+' yd left\nFollow-ups '+r.tested+' | Green '+r.green+' | Holed '+r.cup+' | Tree '+r.tree+' | Water/OB '+r.hazard+' | Closest '+(r.closest==null?'—':r.closest.toFixed(1)+' yd')).join('\n\n'):'No two-shot comparison in this run.';
+    const rate=(n,d)=>d?n/d:0;
+    const routes=[...a.routes.values()].sort((a,b)=>rate(b.cup,b.tested)-rate(a.cup,a.tested)||rate(b.green,b.tested)-rate(a.green,a.tested)||((a.closest??Infinity)-(b.closest??Infinity)));
+    q('[data-v=routeStats]').textContent=routes.length?routes.map(r=>r.id+' · '+r.first.result+' · '+(r.first.remainingYards??0).toFixed(1)+' yd left\nFollow-ups '+r.tested+' | Green '+r.green+' | Holed '+r.cup+' | Tree '+r.tree+' | Water/OB '+r.hazard+' | Green rate '+(100*rate(r.green,r.tested)).toFixed(1)+'% | Closest '+(r.closest==null?'—':r.closest.toFixed(1)+' yd')).join('\n\n'):'No two-shot comparison in this run.';
   }
   function downloadLabFile(kind) {
     if(!lab.analytics||lab.running)return;
@@ -752,24 +759,27 @@
     const result = q('[data-v=labResult]');
     clearLabExport(); lab.running = true; const epoch = ++lab.epoch;
     try {
-      const raw = ctx(), c = labSnapshot(raw);
+      const raw = ctx(), c = labSnapshot(raw), analytics=lab.analytics=newLabAnalytics(c,'fixed-shot');
       const input = { ci: ST.club, aim: ST.aim, power: clamp(lab.power / 100, .035, 1.12) };
       const misses = lab.misses, count = lab.count, warm = clamp(Number(S.warm) || 0, 0, 5000);
-      const totals = { cup: 0, hazard: 0, mishap: 0, sum: 0, valid: 0 };
+      const totals = { cup: 0, hazard: 0, mishap: 0, sum: 0, valid: 0 }; let closest=null,best=null;
       const label = 'Course ' + c.day + ' · ' + (CL[input.ci].s || 'club') + ' · ' + Math.round(input.power * 100) + '% · Misses ' + (misses ? 'ON' : 'OFF');
       paint();
       for (let i = 0; i < count; i++) {
         if (epoch !== lab.epoch || S.tab !== 'lab') return;
         const trial = labTrial(labSnapshot(c), input, misses, i, warm);
+        labAddAnalytics(analytics,trial.context,trial.entry,1);
+        if(trial.remaining!=null){const rec=labShotRecord(trial.context,trial.entry.ci,trial.entry.aim,trial.entry.p,trial.entry.so,trial.entry.out);if(!closest||rec.remainingYards<closest.remainingYards)closest=rec;if(!best||labRank(trial.entry.out)<best.rank)best={rank:labRank(trial.entry.out),shot:rec};}
         if (trial.result === 'cup') totals.cup++;
         if (trial.result === 'water' || trial.result === 'ob') totals.hazard++;
         if (trial.result === 'mishap') totals.mishap++;
         if (trial.remaining != null) { totals.valid++; totals.sum += trial.remaining; }
         result.textContent = label + '\n' + (i + 1) + '/' + count + ' simulated · Holed: ' + totals.cup + ' · Water/OB: ' + totals.hazard + ' · Mishaps: ' + totals.mishap + '\nAverage distance left: ' + (totals.valid ? (totals.sum / totals.valid).toFixed(1) + ' yd' : 'n/a');
+        lab.exportData={version:'1.8-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
         if (i % 2 === 0) await sleep(0);
       }
     } catch(e) { result.textContent = 'Simulation unavailable: ' + (e && e.message ? e.message : e); }
-    finally { lab.running = false; paint(); }
+    finally { if(lab.exportData&&lab.analytics)lab.exportData.analytics=labAnalyticsSummary(lab.analytics); lab.running = false; paint(); }
   }
 
   /* ---------- UI (shadow DOM so the game's CSS can't touch it) ---------- */
@@ -809,7 +819,7 @@
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
-    '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small>Coordinate plot, not a course map. Dotted route lines connect settled positions; they are not flight paths.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
+    '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option><option value=routes>Route seed locations</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small>Coordinate plot, not a course map. Dotted route lines connect settled positions, not flight paths. Heat colors: blue = fewer, red = more. Scatter: teal = landing, orange = tree, red = water/OB.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
     '<div class=coach data-v=coach><div class=meter><span>POWER</span><div class=meter-track><i class=meter-fill></i><u class=meter-mark hidden></u></div><span class=meter-value>0%</span><span class=meter-target>--</span></div><button class=quick data-a=setupQuick hidden>Set club &amp; aim</button><div class=coach-note aria-live=polite><b></b><span></span></div></div>';
   document.body.appendChild(host);
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
@@ -822,6 +832,7 @@
   };
   const place = () => {
     const v = visibleViewport(), maxH = Math.max(96, Math.floor(v.h - 24));
+    const viewer=q('[data-v=labViewer]');viewer.style.top=(v.y+8)+'px';viewer.style.left=(v.x+8)+'px';viewer.style.right='auto';viewer.style.bottom='auto';viewer.style.width=Math.max(120,Math.min(900,v.w-16))+'px';viewer.style.height=Math.max(100,v.h-16)+'px';
     host.style.setProperty('--panel-height', maxH + 'px');
     const r = wrap.getBoundingClientRect(), x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y;
     const [left, top] = panelBounds(x - v.x, y - v.y, Math.max(60, r.width), Math.max(40, r.height), v.w, v.h);
@@ -830,6 +841,10 @@
   // iOS game canvases may suppress page-level gestures. Scroll only the
   // settings body on vertical touch drags, without forwarding game input.
   const panelBody = q('.panel-body');
+  const viewerBody=q('.lab-viewer-body'); let viewerTouch=null;
+  viewerBody.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('input,select,textarea')){viewerTouch=null;return;}const t=e.touches[0];viewerTouch={id:t.identifier,x:t.clientX,y:t.clientY,top:viewerBody.scrollTop,dragging:false};},{passive:true});
+  viewerBody.addEventListener('touchmove',e=>{const v=viewerTouch;if(!v||e.touches.length!==1||viewerBody.scrollHeight<=viewerBody.clientHeight)return;const t=e.touches[0];if(t.identifier!==v.id)return;const dy=t.clientY-v.y,dx=t.clientX-v.x;if(!v.dragging&&Math.abs(dy)<Math.max(6,Math.abs(dx)))return;v.dragging=true;if(e.cancelable){e.preventDefault();viewerBody.scrollTop=v.top-dy;}},{passive:false});
+  for(const type of ['touchend','touchcancel'])viewerBody.addEventListener(type,()=>{viewerTouch=null;},{passive:true});
   let scrollTouch = null;
   panelBody.addEventListener('touchstart', e => {
     if (e.touches.length !== 1 || e.target.closest('input,select,textarea')) { scrollTouch = null; return; }
