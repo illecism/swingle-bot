@@ -33,8 +33,8 @@
   const uni = (a, b) => a + (b - a) * Math.random();
   const sgn = () => (Math.random() < 0.5 ? -1 : 1);
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('swb_beta19_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('swb_beta19_' + k, JSON.stringify(v)); } catch (e) {} },
+    get(k, d) { try { const v = localStorage.getItem('swb_beta20_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('swb_beta20_' + k, JSON.stringify(v)); } catch (e) {} },
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, practiceErrors: false, deep: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
@@ -379,7 +379,7 @@
   /* ---------- Practice Lab: isolated simulations, never live input ---------- */
   const LAB_BUDGETS = [500, 2000, 5000, 15000, 50000, 100000];
   const normalizeLabBudget = v => LAB_BUDGETS.includes(Number(v)) ? Number(v) : 2000;
-  const lab = { misses: false, count: 10, power: 80, searchBudget: 2000, running: false, epoch: 0, exportData: null, analytics: null, histories: new Map() };
+  const lab = { misses: false, count: 10, power: 80, searchBudget: 2000, running: false, epoch: 0, exportData: null, analytics: null, histories: new Map(), lastSearchMode: false };
   // Course snapshots may contain callable terrain helpers, which native
   // structuredClone cannot copy. Keep callable references, copy data, and
   // reject unknown host objects rather than falling back to live state.
@@ -554,7 +554,7 @@
       collisionCellSizeYards:5,collisionCells:a.collisions.size,routeComparison:[...a.routes.values()].map(r=>({...r}))};
   }
   function labDataFile(a,report) {
-    return {version:'1.9.1-beta',simulationOnly:true,mode:a.mode,course:a.course,hole:a.hole,coordinateUnits:'native game coordinates',start:a.start,pin:a.pin,columns:LAB_COLUMNS,rows:a.rows,collisionCells:[...a.collisions.values()],analytics:labAnalyticsSummary(a),report};
+    return {version:'2.0-beta',simulationOnly:true,mode:a.mode,course:a.course,hole:a.hole,coordinateUnits:'native game coordinates',start:a.start,pin:a.pin,columns:LAB_COLUMNS,rows:a.rows,collisionCells:[...a.collisions.values()],analytics:labAnalyticsSummary(a),report};
   }
   function labCSV(a) {
     const escape=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
@@ -687,12 +687,12 @@
   // Keep candidate sets and cursors in memory. Do not alter live game state.
   function labHistoryKey(c,twoShot,vw,vh) {
     const wind=c.W&&typeof c.W==='object'?Object.keys(c.W).sort().map(k=>[k,c.W[k]]).filter(p=>Number.isFinite(p[1])):c.W;
-    return JSON.stringify(['1.9',c.day,c.hi,c.n,c.x,c.z,c.lie,c.H.pin.x,c.H.pin.z,wind,twoShot,vw,vh]);
+    return JSON.stringify(['2.0',c.day,c.hi,c.n,c.x,c.z,c.lie,c.H.pin.x,c.H.pin.z,wind,twoShot,vw,vh]);
   }
   function newSearchHistory(c,twoShot) {
     return {analytics:newLabAnalytics(c,twoShot?'two-shot':'single-shot'),seen:new Set(),leaders:[],events:new Set(),routeSeeds:[],totals:{tested:0,green:0,cup:0,hazard:0,tree:0},
       best:null,closest:null,bestRoute:null,secondTested:0,secondCups:0,secondGreens:0,secondTrees:0,secondHazards:0,
-      coarseCursor:0,refineCursor:0,refineSeeds:null,starts:new Map(),secondCursor:0,batches:0,duplicates:0,terminal:null};
+      coarseCursor:0,refineCursor:0,refineSeeds:null,precisionCursor:0,confidence:null,starts:new Map(),secondCursor:0,batches:0,duplicates:0,terminal:null};
   }
   function labGetHistory(c,twoShot,vw,vh) {
     const key=labHistoryKey(c,twoShot,vw,vh);
@@ -707,13 +707,49 @@
     if(lab.running)return;
     lab.histories.clear();clearLabExport();q('[data-v=labResult]').textContent='Search history cleared. Next batch starts fresh.';paint();
   }
-  async function runLabSearch(twoShot = false) {
+  // Dedicated Lab refinement uses saved candidates, never the live planner.
+  function labPrecisionCandidate(i, leaders) {
+    const seed=leaders[i%leaders.length], k=Math.floor(i/leaders.length)+1;
+    const spans=[.16,.07,.025,.008], powers=[.10,.045,.02,.008], band=k%4;
+    return {ci:seed.ci,aim:seed.aim+(2*labHalton(k,2)-1)*spans[band],p:clamp(seed.p+(2*labHalton(k,3)-1)*powers[band],.035,1.12)};
+  }
+  function labMatchingHistory(c,twoShot=lab.lastSearchMode) {
+    return lab.histories.get(labHistoryKey(c,twoShot,innerWidth,innerHeight));
+  }
+  async function runLabConfidence() {
+    if(lab.running||busy||ST.mode!=='address'||S.tab!=='lab')return;
+    const result=q('[data-v=labResult]');
+    let c,h;
+    try{c=labSnapshot(ctx());h=labMatchingHistory(c);}catch(e){result.textContent='Confidence test unavailable: '+e.message;return;}
+    if(!h?.best){result.textContent='Run a trajectory search for this starting position first.';return;}
+    const candidate=h.best,key=posKey(),epoch=++lab.epoch;
+    lab.running=true;paint();
+    const stats={tested:0,cup:0,green:0,tree:0,hazard:0,valid:0,sum:0,worst:null};
+    const count=100;
+    try{
+      for(let i=0;i<count;i++){
+        if(epoch!==lab.epoch||S.tab!=='lab'||ST.mode!=='address'||posKey()!==key)break;
+        // Sensitivity to alternate simulated random seeds at unchanged shot inputs.
+        // These are separate diagnostic trials, not new search candidates.
+        const out=labTrace(labSnapshot({...c,n:c.n+i+1}),candidate.ci,candidate.aim,candidate.so.power,candidate.so.opt);
+        stats.tested++;if(out.res==='cup')stats.cup++;if(out.res==='green'||out.res==='cup')stats.green++;if(out.tree)stats.tree++;if(labHazard(out))stats.hazard++;
+        if(out.remaining!=null){stats.valid++;stats.sum+=out.remaining;stats.worst=Math.max(stats.worst??0,out.remaining);}
+        if(i%5===0){result.textContent='Confidence diagnostic · '+stats.tested+'/'+count+' alternate simulated seeds';await sleep(0);}
+      }
+      h.confidence={method:'alternate simulated RNG seeds; identical modeled shot inputs',candidate:labShotRecord(c,candidate.ci,candidate.aim,candidate.p,candidate.so,candidate.out),...stats,meanRemainingYards:stats.valid?stats.sum/stats.valid:null,complete:stats.tested===count};
+      if(lab.exportData&&lab.analytics===h.analytics)lab.exportData.confidence=h.confidence;
+      result.textContent='Confidence diagnostic '+stats.tested+'/'+count+'\nHoled: '+stats.cup+' · Green/cup: '+stats.green+'\nTree: '+stats.tree+' · Water/OB: '+stats.hazard+'\nMean distance: '+(stats.valid?(stats.sum/stats.valid).toFixed(1)+' yd':'—')+'\nWorst distance: '+(stats.worst==null?'—':stats.worst.toFixed(1)+' yd')+'\nBest search result unchanged. These are simulated sensitivity trials, not real-world probabilities.';
+    }catch(e){result.textContent='Confidence test unavailable: '+e.message;}
+    finally{lab.running=false;paint();}
+  }
+  async function runLabSearch(twoShot = false, precision = false) {
     if (lab.running || busy || ST.mode !== 'address' || S.tab !== 'lab') return;
     const result = q('[data-v=labResult]');
+    if(precision){try{if(!labMatchingHistory(ctx(),twoShot)?.best){result.textContent='Run a trajectory search for this starting position first.';return;}}catch(e){result.textContent='No matching search history.';return;}}
     clearLabExport(); lab.running = true; const epoch = ++lab.epoch;
     try {
       const c = labSnapshot(ctx()), key = posKey(), vw = innerWidth, vh = innerHeight;
-      const history=labGetHistory(c,twoShot,vw,vh),analytics=lab.analytics=history.analytics;
+      const history=labGetHistory(c,twoShot,vw,vh),analytics=lab.analytics=history.analytics;lab.lastSearchMode=twoShot;
       const budget = normalizeLabBudget(lab.searchBudget), firstBudget = twoShot ? Math.floor(budget*.6) : budget, coarse = Math.floor(firstBudget * .7);
       const pinAngle = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z);
       const clubs = CL.map((club, i) => i).filter(i => c.lie === 'green' ? !!CL[i].putter : (!CL[i].putter || sim.distPinAt(c.H,c.x,c.z) < 25));
@@ -732,7 +768,7 @@
         const record=e=>e?labShotRecord(c,e.ci,e.aim,e.p,e.so,e.out):null;
         const route=bestRoute?{first:record(bestRoute.first),second:labShotRecord(bestRoute.context,bestRoute.second.ci,bestRoute.second.aim,bestRoute.second.p,bestRoute.second.so,bestRoute.second.out),rank:bestRoute.score}:null;
         const wind={}; if(c.W && typeof c.W==='object') for(const k of Object.keys(c.W))if(Number.isFinite(c.W[k]))wind[k]=c.W[k];
-        lab.exportData={version:'1.9.1-beta',mode:twoShot?'two-shot':'single-shot',simulationOnly:true,course:c.day,hole:c.hi+1,initialShotSeedIndex:c.n,startingLie:c.lie,startingPosition:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},wind,coordinateUnits:'native game coordinates (distance converted to yards)',budget,firstShotBudget:firstBudget,history:{scope:'current page session, same course/start/seed/mode/viewport',batches:history.batches,newInBatch:totalTested-initialTotal,cumulativeTested:totalTested,duplicateCandidatesSkipped:history.duplicates,duplicatesSkippedThisBatch:history.duplicates-initialDuplicates,attemptedFirstKeys:seen.size},totals:{...totals},secondShotTotals:{tested:secondTested,green:secondGreens,cup:secondCups,tree:secondTrees,hazard:secondHazards},routeSeeds:routeSeeds.length,reportedEvents:[...events],closestShot:record(closest),bestRankedShot:record(best),bestTwoShotRoute:route,status:statusText,notes:'Fixed simulated seed per stage; second shot uses next seed. Event positions are post-step samples, not exact impact points. No reported collision does not prove clearance. Ranked route is a heuristic, not a guaranteed result.'};
+        lab.exportData={version:'2.0-beta',mode:twoShot?'two-shot':'single-shot',simulationOnly:true,course:c.day,hole:c.hi+1,initialShotSeedIndex:c.n,startingLie:c.lie,startingPosition:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},wind,coordinateUnits:'native game coordinates (distance converted to yards)',budget,firstShotBudget:firstBudget,precisionRefinement:precision,confidence:history.confidence,history:{scope:'current page session, same course/start/seed/mode/viewport',batches:history.batches,newInBatch:totalTested-initialTotal,cumulativeTested:totalTested,duplicateCandidatesSkipped:history.duplicates,duplicatesSkippedThisBatch:history.duplicates-initialDuplicates,attemptedFirstKeys:seen.size},totals:{...totals},secondShotTotals:{tested:secondTested,green:secondGreens,cup:secondCups,tree:secondTrees,hazard:secondHazards},routeSeeds:routeSeeds.length,reportedEvents:[...events],closestShot:record(closest),bestRankedShot:record(best),bestTwoShotRoute:route,status:statusText,notes:'Fixed simulated seed per stage; second shot uses next seed. Event positions are post-step samples, not exact impact points. No reported collision does not prove clearance. Ranked route is a heuristic, not a guaranteed result.'};
         result.textContent = 'Course ' + c.day + ' · Hole ' + (c.hi + 1) + '\n' +
           (totalTested-initialTotal) + '/' + budget + ' new trajectories · '+totalTested+' lifetime in this history · Batch '+history.batches+'\nDuplicates skipped: '+history.duplicates+'\nGreen: ' + totals.green + ' · Aces: ' + totals.cup + '\n' +
           'Water/OB: ' + totals.hazard + ' · Tree events: ' + totals.tree + '\n' +
@@ -747,9 +783,10 @@
       history.batches++;batchStarted=true;report();
       for (let attempt = 0; attempt < firstBudget * 16 && totals.tested-initialFirst < firstBudget; attempt++) {
         if (cancelled()) { report('Stopped: cancelled or course changed.'); return; }
-        const refine=totals.tested-initialFirst>=coarse&&leaders.length&&attempt%3!==0;
+        const focus=precision&&leaders.length&&attempt%5!==0;
+        const refine=!focus&&totals.tested-initialFirst>=coarse&&leaders.length&&attempt%3!==0;
         if(refine&&!history.refineSeeds)history.refineSeeds=leaders.slice();
-        const cand=refine?labRefineCandidate(history.refineCursor++,history.refineSeeds,Math.max(1,firstBudget-coarse)):labCoarseCandidate(history.coarseCursor++,clubs,pinAngle);
+        const cand=focus?labPrecisionCandidate(history.precisionCursor++,leaders):refine?labRefineCandidate(history.refineCursor++,history.refineSeeds,Math.max(1,firstBudget-coarse)):labCoarseCandidate(history.coarseCursor++,clubs,pinAngle);
         if(refine&&history.refineCursor%256===0){history.refineSeeds=leaders.slice();}
         const aim = Math.atan2(Math.sin(cand.aim), Math.cos(cand.aim)), p = quant(cand.ci, cand.p);
         const id = cand.ci + '|' + aim.toFixed(6) + '|' + p.toFixed(6);
@@ -768,7 +805,7 @@
             labAddAnalytics(analytics,c,entry,1);
             if(out.remaining!=null && (!closest || out.remaining<closest.out.remaining))closest=entry;
             if(twoShot)labKeepRouteSeed(routeSeeds,entry);
-            if (!best || entry.score < best.score) best = entry;
+            if (!best || entry.score < best.score) {best=entry;history.confidence=null;}
             leaders.push(entry); leaders.sort((a,b) => a.score - b.score); if (leaders.length > 8) leaders.pop();
             if (out.res === 'cup' && !priorSuccess) { history.terminal='a simulated ace'; report('Stopped early: simulated ace found. Run again to explore more.'); return; }
           }
@@ -838,7 +875,7 @@
         if (trial.result === 'mishap') totals.mishap++;
         if (trial.remaining != null) { totals.valid++; totals.sum += trial.remaining; }
         result.textContent = label + '\n' + (i + 1) + '/' + count + ' simulated · Holed: ' + totals.cup + ' · Water/OB: ' + totals.hazard + ' · Mishaps: ' + totals.mishap + '\nAverage distance left: ' + (totals.valid ? (totals.sum / totals.valid).toFixed(1) + ' yd' : 'n/a');
-        lab.exportData={version:'1.9.1-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
+        lab.exportData={version:'2.0-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
         if (i % 2 === 0) await sleep(0);
       }
     } catch(e) { result.textContent = 'Simulation unavailable: ' + (e && e.message ? e.message : e); }
@@ -872,13 +909,13 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}.lab-viewer[hidden]{display:none}.lab-viewer{position:fixed;inset:8px;z-index:10;background:#12251f;color:#edf5ee;border:1px solid #547061;border-radius:14px;padding:12px;display:flex;flex-direction:column;max-width:900px;margin:auto;box-shadow:0 0 0 100vmax #000a;font-size:13px}.lab-viewer-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}.lab-viewer-body{overflow:auto;min-height:0;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch} .lab-viewer canvas{width:100%;height:auto;display:block;border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.map-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}.map-controls button{min-width:38px}.map-controls input{max-width:110px;accent-color:#ffcc00}.lab-filters,.lab-downloads{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}.lab-filters select{max-width:100%;font:inherit}.lab-viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px system-ui;background:#20372b;padding:8px;border-radius:8px}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.9.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v2.0 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=panel-body tabindex=0 aria-label="Scrollable Swingle settings">' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
-    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option><option value=15000>15,000</option><option value=50000>50,000</option><option value=100000>100,000</option></select></label><div class=small>Large searches may be slow on phones. You can stop a running search.</div><button class=big data-a=labSearch>Search / continue trajectories</button><button class=big data-a=labRoute>Test / continue two-shot strategy</button><button class=big data-a=labResetHistory>Reset search history</button><div class=small>Each batch remembers prior candidates and results on this page. Reloading clears history. Separate course, position or mode starts a new history.</div><div class=small>Two-shot test splits the budget between first-shot landings and follow-up shots.</div><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div><button class=big data-a=labCopy disabled>Copy Results</button><button class=big data-a=labView disabled>Open Results Viewer</button><textarea data-v=labExport hidden readonly aria-label="Simulation report" style="width:100%;min-height:110px;font-size:12px"></textarea></div>' +
+    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option><option value=15000>15,000</option><option value=50000>50,000</option><option value=100000>100,000</option></select></label><div class=small>Large searches may be slow on phones. You can stop a running search.</div><button class=big data-a=labSearch>Search / continue trajectories</button><button class=big data-a=labRoute>Test / continue two-shot strategy</button><button class=big data-a=labRefine>Refine remembered shots (Lab)</button><button class=big data-a=labConfidence>Confidence test (100 simulations)</button><div class=small>Refinement continues the last matching search. Confidence checks the best first shot with alternate simulated seeds; it does not replace the best result.</div><button class=big data-a=labResetHistory>Reset search history</button><div class=small>Each batch remembers prior candidates and results on this page. Reloading clears history. Separate course, position or mode starts a new history.</div><div class=small>Two-shot test splits the budget between first-shot landings and follow-up shots.</div><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div><button class=big data-a=labCopy disabled>Copy Results</button><button class=big data-a=labView disabled>Open Results Viewer</button><textarea data-v=labExport hidden readonly aria-label="Simulation report" style="width:100%;min-height:110px;font-size:12px"></textarea></div>' +
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
@@ -958,6 +995,8 @@
     q('[data-a=labRun]').disabled = busy || lab.running || ST.mode !== 'address';
     q('[data-a=labSearch]').disabled = busy || lab.running || ST.mode !== 'address';
     q('[data-a=labResetHistory]').disabled = lab.running;
+    q('[data-a=labRefine]').disabled=busy||lab.running||ST.mode!=='address'||!lab.histories.size;
+    q('[data-a=labConfidence]').disabled=busy||lab.running||ST.mode!=='address'||!lab.histories.size;
     q('[data-a=labRoute]').disabled = busy || lab.running || ST.mode !== 'address';
     q('[data-a=labCopy]').disabled = !lab.exportData || lab.running;
     q('[data-a=labView]').disabled = !lab.analytics || !lab.analytics.rows.length || lab.running;
@@ -971,6 +1010,8 @@
     if (a === 'labRun') runLab();
     else if (a === 'labSearch') runLabSearch();
     else if (a === 'labResetHistory') resetLabHistory();
+    else if (a === 'labRefine') runLabSearch(lab.lastSearchMode,true);
+    else if (a === 'labConfidence') runLabConfidence();
     else if (a === 'labRoute') runLabSearch(true);
     else if (a === 'labCopy') copyLabResults();
     else if (a === 'labView') showLabViewer();
