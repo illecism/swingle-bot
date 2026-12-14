@@ -456,13 +456,15 @@
   function labTrace(c, ci, aim, p, opt) {
     const b = sim.launch(c.H, c.x, c.z, ci, aim, p, 0, opt, sim.shotRng(c.day, c.hi, c.n));
     let kind = null;
-    const events = new Set(), eventSamples = [], eventCounts = Object.create(null);
+    const events = new Set(), eventSamples = [], collisionSamples = [], eventCounts = Object.create(null);
     const finite = v => Number.isFinite(v) ? v : null;
     for (let n = 1; n <= sim.MAX_STEPS && !kind; n++) {
       const ev = sim.shotStep(c.H, b, c.W, n);
       if (typeof ev === 'string' && ev) {
         events.add(ev); eventCounts[ev] = (eventCounts[ev] || 0) + 1;
-        if (eventSamples.length < 32) eventSamples.push({ event: ev, step: n, x: finite(b.x), y: finite(b.y), z: finite(b.z) });
+        const sample = { event: ev, step: n, x: finite(b.x), y: finite(b.y), z: finite(b.z) };
+        if (eventSamples.length < 32) eventSamples.push(sample);
+        if (/tree|trunk|canopy|branch|water|ob|collision/i.test(ev) && collisionSamples.length < 32) collisionSamples.push(sample);
       }
       if (ev && sim.TERMINAL[ev]) kind = ev;
     }
@@ -470,7 +472,7 @@
     const tree = [...events].some(e => /tree|trunk|canopy|branch/i.test(e));
     const remaining = out.res === 'cup' ? 0 : sim.distPinAt(c.H, out.x, out.z) / YD;
     return { res: out.res, remaining: Number.isFinite(remaining) ? remaining : null, tree, events: [...events], eventCounts, eventSamples,
-      samplesTruncated: Object.values(eventCounts).reduce((a,b)=>a+b,0) > eventSamples.length,
+      collisionSamples, samplesTruncated: Object.values(eventCounts).reduce((a,b)=>a+b,0) > eventSamples.length,
       landing: { x: finite(out.x), z: finite(out.z) }, penalty: finite(out.pen) };
   }
   function labRank(out) {
@@ -497,7 +499,7 @@
       result: out.res, landing:out.landing, remainingYards:out.remaining,
       travelYards: out.landing.x == null || out.landing.z == null ? null : Math.hypot(out.landing.x-c.x,out.landing.z-c.z)/YD,
       penalty:out.penalty, treeReported:out.tree, physicsEvents:out.events,
-      physicsEventCounts:out.eventCounts, postStepEventPositions:out.eventSamples, eventSamplesTruncated:out.samplesTruncated };
+      physicsEventCounts:out.eventCounts, postStepEventPositions:out.eventSamples, postStepCollisionPositions:out.collisionSamples, eventSamplesTruncated:out.samplesTruncated };
   }
   function labKeepRouteSeed(seeds, entry) {
     const o=entry.out;
@@ -625,7 +627,7 @@
               if(out.tree)secondTrees++;
               if(labHazard(out))secondHazards++;
               for(const ev of out.events)events.add(ev);
-              const score=labRank(out)+ (out.res==='cup'?0:labSurfacePenalty(out)) + (out.penalty||0)*100000;
+              const score=labRank(out)+ (out.res==='cup'?(out.tree?10000:0):labSurfacePenalty(out)) + (out.penalty||0)*100000;
               const candidate={first:start.first,context:start.next,second:{ci:cand.ci,aim,p,so,out},score};
               if(!bestRoute||score<bestRoute.score)bestRoute=candidate;
               if(out.res==='cup'&&!out.tree&&!labHazard(out)&&!(out.penalty>0)){report('Stopped early: clean simulated two-shot hole-out found.');return;}
