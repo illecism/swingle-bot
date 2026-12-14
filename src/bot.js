@@ -33,8 +33,8 @@
   const uni = (a, b) => a + (b - a) * Math.random();
   const sgn = () => (Math.random() < 0.5 ? -1 : 1);
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('swb_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('swb_' + k, JSON.stringify(v)); } catch (e) {} },
+    get(k, d) { try { const v = localStorage.getItem('swb_beta15_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('swb_beta15_' + k, JSON.stringify(v)); } catch (e) {} },
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, practiceErrors: false, deep: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
