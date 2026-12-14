@@ -561,8 +561,8 @@
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<style>' +
     '*{box-sizing:border-box;font-family:-apple-system,system-ui,sans-serif}' +
-    '.wrap{position:relative;z-index:2}.card{width:min(268px,calc(100vw - 16px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;background:rgba(15,25,21,.97);color:#f2f5ef;border:1px solid #43534a;border-radius:16px;padding:12px;box-shadow:0 8px 28px #0006;font-size:13px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}' +
-    '.hd{display:flex;align-items:center;gap:6px;margin-bottom:12px;touch-action:none;cursor:move}.brand{flex:1;min-width:0}.brand b{display:block;font-size:15px;letter-spacing:-.3px}.brand span{display:block;color:#aab9af;font-size:10px;margin-top:2px}.hd button{width:34px;height:36px;padding:0;font-size:18px}' +
+    '.wrap{position:relative;z-index:2}.card{width:min(268px,calc(100vw - 16px));max-height:var(--panel-height,calc(100vh - 24px));display:flex;flex-direction:column;overflow:hidden;overscroll-behavior:contain;background:rgba(15,25,21,.97);color:#f2f5ef;border:1px solid #43534a;border-radius:16px;padding:12px;box-shadow:0 8px 28px #0006;font-size:13px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}' +
+    '.panel-body{min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:#71897a transparent;padding-right:3px}.hd,.tabs{flex-shrink:0}.hd{display:flex;align-items:center;gap:6px;margin-bottom:12px;touch-action:none;cursor:move}.brand{flex:1;min-width:0}.brand b{display:block;font-size:15px;letter-spacing:-.3px}.brand span{display:block;color:#aab9af;font-size:10px;margin-top:2px}.hd button{width:34px;height:36px;padding:0;font-size:18px}' +
     'button{font:inherit;color:inherit;background:#293a31;border:1px solid transparent;border-radius:9px;padding:7px 10px;min-height:36px;touch-action:manipulation}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffcc00;outline-offset:2px}' +
     'button:active{filter:brightness(1.3)}.big{width:100%;background:#ffcc00;color:#1b1b1b;font-weight:700;font-size:14px;min-height:40px;margin-top:6px}.big[disabled]{opacity:.5}' +
     '.tabs{display:flex;gap:3px;margin-bottom:12px;padding:3px;background:#0d1712;border-radius:10px}.tabs button{flex:1;padding:6px 0;background:transparent;color:#becbc3}.tabs button.on{background:#374c40;color:#fff;font-weight:700;border-color:#597366}' +
@@ -582,14 +582,15 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.6 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.6.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
+    '<div class=panel-body tabindex=0 aria-label="Scrollable Swingle settings">' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
     '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option></select></label><button class=big data-a=labSearch>Search trajectories</button><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div></div>' +
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
-    '<div class=st data-v=status>Ready</div></div>' +
+    '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
     '<div class=coach data-v=coach><div class=meter><span>POWER</span><div class=meter-track><i class=meter-fill></i><u class=meter-mark hidden></u></div><span class=meter-value>0%</span><span class=meter-target>--</span></div><button class=quick data-a=setupQuick hidden>Set club &amp; aim</button><div class=coach-note aria-live=polite><b></b><span></span></div></div>';
   document.body.appendChild(host);
@@ -597,7 +598,38 @@
   const wrap = q('.wrap'), coach = q('[data-v=coach]'), quick = q('[data-a=setupQuick]'), meter = q('.meter'), fill = q('.meter-fill'), mark = q('.meter-mark'), meterValue = q('.meter-value'), meterTarget = q('.meter-target'), noteTitle = q('.coach-note b'), noteDetail = q('.coach-note span');
   for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'keydown', 'keyup', 'click', 'wheel']) host.addEventListener(t, e => e.stopPropagation());
   const panelBounds = (x, y, w, h, vw, vh) => [clamp(x, 4, Math.max(4, vw - w - 4)), clamp(y, 4, Math.max(4, vh - h - 4))];
-  const place = () => { const r = wrap.getBoundingClientRect(); const x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y; const [left, top] = panelBounds(x, y, Math.max(60, r.width), Math.max(40, r.height), innerWidth, innerHeight); host.style.left = left + 'px'; host.style.top = top + 'px'; };
+  const visibleViewport = () => {
+    const v = window.visualViewport;
+    return v ? { x: v.offsetLeft, y: v.offsetTop, w: v.width, h: v.height } : { x: 0, y: 0, w: innerWidth, h: innerHeight };
+  };
+  const place = () => {
+    const v = visibleViewport(), maxH = Math.max(96, Math.floor(v.h - 24));
+    host.style.setProperty('--panel-height', maxH + 'px');
+    const r = wrap.getBoundingClientRect(), x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y;
+    const [left, top] = panelBounds(x - v.x, y - v.y, Math.max(60, r.width), Math.max(40, r.height), v.w, v.h);
+    host.style.left = (left + v.x) + 'px'; host.style.top = (top + v.y) + 'px';
+  };
+  // iOS game canvases may suppress page-level gestures. Scroll only the
+  // settings body on vertical touch drags, without forwarding game input.
+  const panelBody = q('.panel-body');
+  let scrollTouch = null;
+  panelBody.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1 || e.target.closest('input,select,textarea')) { scrollTouch = null; return; }
+    const t = e.touches[0];
+    scrollTouch = { id: t.identifier, x: t.clientX, y: t.clientY, top: panelBody.scrollTop, dragging: false };
+  }, { passive: true });
+  panelBody.addEventListener('touchmove', e => {
+    const s = scrollTouch;
+    if (!s || e.touches.length !== 1 || panelBody.scrollHeight <= panelBody.clientHeight) return;
+    const t = Array.from(e.touches).find(p => p.identifier === s.id);
+    if (!t) return;
+    const dy = t.clientY - s.y, dx = t.clientX - s.x;
+    if (!s.dragging && Math.abs(dy) < Math.max(6, Math.abs(dx))) return;
+    s.dragging = true;
+    if (e.cancelable) { e.preventDefault(); panelBody.scrollTop = s.top - dy; }
+  }, { passive: false });
+  for (const type of ['touchend','touchcancel']) panelBody.addEventListener(type, () => { scrollTouch = null; }, { passive: true });
+  panelBody.addEventListener('wheel', e => { if (panelBody.scrollHeight > panelBody.clientHeight && e.cancelable) { e.preventDefault(); panelBody.scrollTop += e.deltaY; } }, { passive: false });
   function status(t) { q('[data-v=status]').textContent = t; }
   function paint() {
     wrap.classList.toggle('mini', !!S.min);
@@ -627,7 +659,7 @@
   }
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.t) { if (b.dataset.t !== 'lab') lab.epoch++; shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train' || S.tab === 'lab') S.autoplay = false; save(); paint(); return; }
+    if (b.dataset.t) { panelBody.scrollTop = 0; if (b.dataset.t !== 'lab') lab.epoch++; shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train' || S.tab === 'lab') S.autoplay = false; save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'labRun') runLab();
     else if (a === 'labSearch') runLabSearch();
@@ -660,6 +692,7 @@
     h.addEventListener('pointermove', e => { if (!d) return; S.x = d.l + e.clientX - d.x; S.y = d.t + e.clientY - d.y; place(); });
     h.addEventListener('pointerup', () => { if (d) { d = null; save(); } }); }
   addEventListener('resize', place);
+  if (window.visualViewport) { window.visualViewport.addEventListener('resize', place); window.visualViewport.addEventListener('scroll', place); }
   if (typeof ResizeObserver === 'function') new ResizeObserver(place).observe(wrap);
 
   /* ---------- loops: auto-play, trainer HUD, status ---------- */
