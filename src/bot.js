@@ -554,7 +554,7 @@
       collisionCellSizeYards:5,collisionCells:a.collisions.size,routeComparison:[...a.routes.values()].map(r=>({...r}))};
   }
   function labDataFile(a,report) {
-    return {version:'1.9-beta',simulationOnly:true,mode:a.mode,course:a.course,hole:a.hole,coordinateUnits:'native game coordinates',start:a.start,pin:a.pin,columns:LAB_COLUMNS,rows:a.rows,collisionCells:[...a.collisions.values()],analytics:labAnalyticsSummary(a),report};
+    return {version:'1.9.1-beta',simulationOnly:true,mode:a.mode,course:a.course,hole:a.hole,coordinateUnits:'native game coordinates',start:a.start,pin:a.pin,columns:LAB_COLUMNS,rows:a.rows,collisionCells:[...a.collisions.values()],analytics:labAnalyticsSummary(a),report};
   }
   function labCSV(a) {
     const escape=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
@@ -567,17 +567,20 @@
     return a.rows.filter(r=>match(r[0])&&Number.isFinite(r[8])&&Number.isFinite(r[9])&&
       (filter==='all'||filter==='safe'&&!r[12]&&!r[13]&&!(r[14]>0)||filter==='tree'&&r[12]||filter==='hazard'&&r[13])).map(r=>({x:r[8],z:r[9],weight:1,type:r[13]?'hazard':r[12]?'tree':'landing',stage:r[0]}));
   }
-  function labMapGeometry(a,points,w,h) {
+  const mapCamera={zoom:1,dx:0,dy:0,fit:'all',opacity:.65};
+  function labMapGeometry(a,points,w,h,camera=mapCamera) {
     let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
     const add=p=>{if(Number.isFinite(p?.x)&&Number.isFinite(p?.z)){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z);}};
     add(a.start);add(a.pin);
-    for(const r of a.rows)add({x:r[8],z:r[9]});
-    for(const p of a.collisions.values())add(p);
-    for(const p of points)add(p);
+    if(camera.fit!=='hole'){
+      for(const r of a.rows)add({x:r[8],z:r[9]});
+      for(const p of a.collisions.values())add(p);
+      for(const p of points)add(p);
+    }
     if(!Number.isFinite(minX)){minX=minZ=0;maxX=maxZ=1;}
-    const scale=Math.min((w-100)/Math.max(1,maxX-minX),(h-120)/Math.max(1,maxZ-minZ));
-    const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2;
-    return {scale,cx,cz,project:p=>[w/2+(p.x-cx)*scale,h/2-(p.z-cz)*scale],unproject:(x,y)=>({x:cx+(x-w/2)/scale,z:cz-(y-h/2)/scale})};
+    const scale=Math.min((w-110)/Math.max(1,maxX-minX),(h-165)/Math.max(1,maxZ-minZ))*camera.zoom;
+    const cx=(minX+maxX)/2-camera.dx/scale,cz=(minZ+maxZ)/2+camera.dy/scale,midY=(72+h-64)/2;
+    return {scale,cx,cz,project:p=>[w/2+(p.x-cx)*scale,midY-(p.z-cz)*scale],unproject:(x,y)=>({x:cx+(x-w/2)/scale,z:cz-(y-midY)/scale})};
   }
   function labDensity(points,project,size=10) {
     const cells=new Map();
@@ -585,10 +588,11 @@
     return cells;
   }
   const LAB_TERRAIN_COLORS={tee:'#81a86b',fairway:'#5c9257',rough:'#355e40',green:'#a8c77c',fringe:'#80a66c',sand:'#dac69b',water:'#356f99',ob:'#303c36',trees:'#254833',tree:'#254833',path:'#8e9290'};
-  function labTerrainGrid(a,geo,w,h) {
-    const key=[w,h,geo.cx,geo.cz,geo.scale].join('|');
+  function labTerrainGrid(a,geo,w,h,moving=false) {
+    const step=moving?14:4;
+    const key=[w,h,geo.cx,geo.cz,geo.scale,step].join('|');
     if(a.terrainCache?.key===key)return a.terrainCache;
-    const cells=[],counts=Object.create(null),step=8;let known=0,unknown=0;
+    const cells=[],counts=Object.create(null);let known=0,unknown=0;
     if(a.terrain)for(let y=66;y<h-56;y+=step)for(let x=25;x<w-25;x+=step){
       const p=geo.unproject(x+step/2,y+step/2);let lie;
       try{lie=String(sim.lieAt(a.terrain,p.x,p.z)).toLowerCase();}catch(e){lie='unknown';}
@@ -597,25 +601,30 @@
     }
     return a.terrainCache={key,cells,known,unknown,counts,step};
   }
-  function renderLabMap(canvas,a,report,filter='all',stage='all',style='heat',base='course') {
+  function renderLabMap(canvas,a,report,filter='all',stage='all',style='heat',base='course',camera=mapCamera,moving=false) {
     const g=canvas.getContext('2d');if(!g)throw Error('Canvas unavailable');
-    const w=canvas.width,h=canvas.height,points=labMapPoints(a,filter,stage),geo=labMapGeometry(a,points,w,h),project=geo.project;
+    const w=canvas.width,h=canvas.height,points=labMapPoints(a,filter,stage),geo=labMapGeometry(a,points,w,h,camera),project=geo.project;
     g.fillStyle='#12251f';g.fillRect(0,0,w,h);g.fillStyle='#dce8dd';g.font='bold 19px system-ui';g.fillText('Swingle Lab | '+a.course+' | Hole '+a.hole,20,30);
-    const terrain=base==='course'?labTerrainGrid(a,geo,w,h):null,courseDrawn=!!terrain?.known;
+    const terrain=base==='course'?labTerrainGrid(a,geo,w,h,moving):null,courseDrawn=!!terrain?.known;
     g.font='13px system-ui';g.fillStyle='#b8cbbf';g.fillText(filter+' / '+stage+' / '+style+' | '+(courseDrawn?'sampled course surfaces':base==='course'?'terrain unavailable; coordinates':'coordinate grid'),20,52);
-    const size=10,cells=labDensity(points,project,size);let max=1;for(const n of cells.values())max=Math.max(max,n);
+    const visible=points.filter(p=>{const [x,y]=project(p);return x>=25&&x<=w-25&&y>=66&&y<=h-56;});
+    const size=8,cells=labDensity(visible,project,size);let max=1;for(const n of cells.values())max=Math.max(max,n);
+    g.save();g.beginPath();g.rect(25,66,w-50,h-122);g.clip();
     if(courseDrawn){for(const [x,y,cw,ch,color] of terrain.cells){g.fillStyle=color;g.fillRect(x,y,cw,ch);}}else{g.strokeStyle='#294238';g.lineWidth=1;for(let x=40;x<w-25;x+=40){g.beginPath();g.moveTo(x,65);g.lineTo(x,h-55);g.stroke();}for(let y=65;y<h-50;y+=40){g.beginPath();g.moveTo(25,y);g.lineTo(w-25,y);g.stroke();}}
     if(style==='dots'){
-      g.globalAlpha=.55;for(const p of points){const [x,y]=project(p);g.fillStyle=p.type==='tree'?'#fb8358':p.type==='hazard'?'#ef5d70':'#77d9ce';g.fillRect(x-1,y-1,3,3);}g.globalAlpha=1;
+      g.globalAlpha=camera.opacity;for(const p of visible){const [x,y]=project(p);g.fillStyle=p.type==='tree'?'#fb8358':p.type==='hazard'?'#ef5d70':'#77d9ce';g.fillRect(x-1,y-1,3,3);}g.globalAlpha=1;
     }else{
-      for(const [key,n] of cells){const [x,y]=key.split(',').map(Number),t=Math.log1p(n)/Math.log1p(max);g.fillStyle='hsla('+(205-200*t)+',90%,55%,'+(.24+.72*t)+')';g.fillRect(x*size,y*size,size,size);}
+      for(const [key,n] of cells){const [x,y]=key.split(',').map(Number),t=Math.log1p(n)/Math.log1p(max);g.fillStyle='hsla('+(205-200*t)+',90%,55%,'+((.24+.72*t)*camera.opacity)+')';g.fillRect(x*size,y*size,size,size);}
     }
-    const marker=(p,label,color)=>{if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return;const [x,y]=project(p);g.fillStyle=color;g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.fill();g.font='bold 13px system-ui';g.fillText(label,Math.min(w-95,x+7),Math.max(76,y-7));};
+    const marker=(p,label,color)=>{if(!Number.isFinite(p?.x)||!Number.isFinite(p?.z))return;const [x,y]=project(p);if(x<25||x>w-25||y<66||y>h-56)return;g.fillStyle=color;g.beginPath();g.arc(x,y,5,0,Math.PI*2);g.fill();g.font='bold 13px system-ui';const tx=clamp(x+8,30,w-130),ty=clamp(y-9,80,h-65);g.lineWidth=3;g.strokeStyle='#12251f';g.strokeText(label,tx,ty);g.fillText(label,tx,ty);};
     const route=report?.bestTwoShotRoute;
     if(route){const path=[route.first.start,route.first.landing,route.second.landing];if(path.every(p=>Number.isFinite(p?.x)&&Number.isFinite(p?.z))){g.strokeStyle='#fff2a0';g.lineWidth=2;g.setLineDash([6,5]);g.beginPath();path.forEach((p,i)=>{const [x,y]=project(p);if(i)g.lineTo(x,y);else g.moveTo(x,y);});g.stroke();g.setLineDash([]);marker(path[1],'Route 1','#fff2a0');marker(path[2],'Route 2','#fff2a0');}}
     if(filter==='routes')for(const r of a.routes.values())marker(r.first.landing,r.id,'#82e9e1');
-    marker(a.start,'Start','#fff');marker(a.pin,'Pin','#ffcc55');marker(report?.closestShot?.landing,'Closest','#9fb9ff');marker(report?.bestRankedShot?.landing,'Best ranked','#82f5a7');
-    g.font='13px system-ui';g.fillStyle='#dce8dd';g.fillText((filter==='collision'?'Sampled events':'Settled positions')+': '+points.reduce((n,p)=>n+p.weight,0).toLocaleString()+' | '+(style==='heat'?'Peak cell: '+max:'Dots colored by event') ,20,h-30);
+    marker(a.start,'Start','#fff');marker(a.pin,'Pin','#ffcc55');
+    const closest=report?.closestShot?.landing,best=report?.bestRankedShot?.landing;
+    const overlap=closest&&best&&Math.hypot(closest.x-best.x,closest.z-best.z)*geo.scale<24;
+    if(overlap)marker(best,'Best / closest','#82f5a7');else{marker(closest,'Closest','#9fb9ff');marker(best,'Best ranked','#82f5a7');}g.restore();
+    g.font='13px system-ui';g.fillStyle='#dce8dd';g.fillText((filter==='collision'?'Sampled events':'Settled positions')+': '+visible.reduce((n,p)=>n+p.weight,0).toLocaleString()+' visible / '+points.reduce((n,p)=>n+p.weight,0).toLocaleString()+' | '+(style==='heat'?'Peak cell: '+max:'Dots colored by event') ,20,h-30);
     const line=Math.min(w/4,25*YD*geo.scale);g.strokeStyle='#dce8dd';g.beginPath();g.moveTo(20,h-13);g.lineTo(20+line,h-13);g.stroke();g.fillText((line/geo.scale/YD).toFixed(0)+' yd',26+line,h-8);
     if(style==='heat'){
       const legendX=w-190;
@@ -624,14 +633,18 @@
     }
     return {points:points.length,max,courseDrawn,terrainKnown:terrain?.known||0,terrainUnknown:terrain?.unknown||0};
   }
+  function resetMapCamera(fit='all'){Object.assign(mapCamera,{zoom:1,dx:0,dy:0,fit});}
+  function zoomMapAt(factor,x,y,w,h){const next=clamp(mapCamera.zoom*factor,1,12),r=next/mapCamera.zoom;mapCamera.dx=(x-w/2)*(1-r)+mapCamera.dx*r;mapCamera.dy=(y-(72+h-64)/2)*(1-r)+mapCamera.dy*r;mapCamera.zoom=next;}
   function showLabViewer() {
     if(!lab.analytics||lab.running)return;
     q('[data-v=labViewer]').hidden=false;place();q('.lab-viewer-body').scrollTop=0;q('[data-v=downloadStatus]').textContent='';updateLabViewer();
   }
-  function updateLabViewer() {
+  function updateLabViewer(mapOnly=false,moving=false) {
     const a=lab.analytics;if(!a)return;
     const filter=q('[data-v=mapFilter]').value,stage=q('[data-v=mapStage]').value,style=q('[data-v=mapStyle]').value,base=q('[data-v=mapBase]').value;
-    const map=renderLabMap(q('[data-v=mapCanvas]'),a,lab.exportData,filter,stage,style,base);
+    const map=renderLabMap(q('[data-v=mapCanvas]'),a,lab.exportData,filter,stage,style,base,mapCamera,moving);
+    q('[data-v=mapZoom]').textContent=mapCamera.zoom.toFixed(2)+'×';
+    if(mapOnly)return;
     q('[data-v=mapTerrainStatus]').textContent=base==='coordinates'?'Coordinate grid.':map.courseDrawn?'Sampled course surfaces: '+map.terrainKnown.toLocaleString()+' classified cells, '+map.terrainUnknown+' unknown. Trees are not drawn unless reported by a simulation event.':'Course surfaces unavailable for this hole; showing coordinates instead.';
     const summary=labAnalyticsSummary(a);
     const hotspots=[...a.collisions.values()].filter(p=>stage==='all'||p.stage===Number(stage)).sort((a,b)=>b.count-a.count).slice(0,5);
@@ -666,7 +679,7 @@
     btn.textContent=ok?'Copied boss!':'Select text and copy';
   }
   function clearLabExport() {
-    lab.exportData=null; lab.analytics=null; q('[data-v=labViewer]').hidden=true;
+    resetMapCamera();lab.exportData=null; lab.analytics=null; q('[data-v=labViewer]').hidden=true;
     q('[data-a=labCopy]').textContent='Copy Results';
     q('[data-v=labExport]').hidden=true;
   }
@@ -719,7 +732,7 @@
         const record=e=>e?labShotRecord(c,e.ci,e.aim,e.p,e.so,e.out):null;
         const route=bestRoute?{first:record(bestRoute.first),second:labShotRecord(bestRoute.context,bestRoute.second.ci,bestRoute.second.aim,bestRoute.second.p,bestRoute.second.so,bestRoute.second.out),rank:bestRoute.score}:null;
         const wind={}; if(c.W && typeof c.W==='object') for(const k of Object.keys(c.W))if(Number.isFinite(c.W[k]))wind[k]=c.W[k];
-        lab.exportData={version:'1.9-beta',mode:twoShot?'two-shot':'single-shot',simulationOnly:true,course:c.day,hole:c.hi+1,initialShotSeedIndex:c.n,startingLie:c.lie,startingPosition:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},wind,coordinateUnits:'native game coordinates (distance converted to yards)',budget,firstShotBudget:firstBudget,history:{scope:'current page session, same course/start/seed/mode/viewport',batches:history.batches,newInBatch:totalTested-initialTotal,cumulativeTested:totalTested,duplicateCandidatesSkipped:history.duplicates,duplicatesSkippedThisBatch:history.duplicates-initialDuplicates,attemptedFirstKeys:seen.size},totals:{...totals},secondShotTotals:{tested:secondTested,green:secondGreens,cup:secondCups,tree:secondTrees,hazard:secondHazards},routeSeeds:routeSeeds.length,reportedEvents:[...events],closestShot:record(closest),bestRankedShot:record(best),bestTwoShotRoute:route,status:statusText,notes:'Fixed simulated seed per stage; second shot uses next seed. Event positions are post-step samples, not exact impact points. No reported collision does not prove clearance. Ranked route is a heuristic, not a guaranteed result.'};
+        lab.exportData={version:'1.9.1-beta',mode:twoShot?'two-shot':'single-shot',simulationOnly:true,course:c.day,hole:c.hi+1,initialShotSeedIndex:c.n,startingLie:c.lie,startingPosition:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},wind,coordinateUnits:'native game coordinates (distance converted to yards)',budget,firstShotBudget:firstBudget,history:{scope:'current page session, same course/start/seed/mode/viewport',batches:history.batches,newInBatch:totalTested-initialTotal,cumulativeTested:totalTested,duplicateCandidatesSkipped:history.duplicates,duplicatesSkippedThisBatch:history.duplicates-initialDuplicates,attemptedFirstKeys:seen.size},totals:{...totals},secondShotTotals:{tested:secondTested,green:secondGreens,cup:secondCups,tree:secondTrees,hazard:secondHazards},routeSeeds:routeSeeds.length,reportedEvents:[...events],closestShot:record(closest),bestRankedShot:record(best),bestTwoShotRoute:route,status:statusText,notes:'Fixed simulated seed per stage; second shot uses next seed. Event positions are post-step samples, not exact impact points. No reported collision does not prove clearance. Ranked route is a heuristic, not a guaranteed result.'};
         result.textContent = 'Course ' + c.day + ' · Hole ' + (c.hi + 1) + '\n' +
           (totalTested-initialTotal) + '/' + budget + ' new trajectories · '+totalTested+' lifetime in this history · Batch '+history.batches+'\nDuplicates skipped: '+history.duplicates+'\nGreen: ' + totals.green + ' · Aces: ' + totals.cup + '\n' +
           'Water/OB: ' + totals.hazard + ' · Tree events: ' + totals.tree + '\n' +
@@ -825,7 +838,7 @@
         if (trial.result === 'mishap') totals.mishap++;
         if (trial.remaining != null) { totals.valid++; totals.sum += trial.remaining; }
         result.textContent = label + '\n' + (i + 1) + '/' + count + ' simulated · Holed: ' + totals.cup + ' · Water/OB: ' + totals.hazard + ' · Mishaps: ' + totals.mishap + '\nAverage distance left: ' + (totals.valid ? (totals.sum / totals.valid).toFixed(1) + ' yd' : 'n/a');
-        lab.exportData={version:'1.9-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
+        lab.exportData={version:'1.9.1-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
         if (i % 2 === 0) await sleep(0);
       }
     } catch(e) { result.textContent = 'Simulation unavailable: ' + (e && e.message ? e.message : e); }
@@ -856,10 +869,10 @@
     '.quick{position:absolute;right:max(8px,env(safe-area-inset-right));top:54%;width:86px;min-height:48px;padding:8px 5px;font-weight:700;background:#ffcc00;color:#192014;border-radius:12px;box-shadow:0 3px 12px #0005;pointer-events:auto;touch-action:manipulation}.quick:disabled{opacity:.65;pointer-events:none}.quick[hidden]{display:none}.quick.is-set{background:#223d2d;color:#b7f3c8;border:1px solid #6a9b7a}' +
     '.meter{position:absolute;left:max(6px,env(safe-area-inset-left));top:39%;background:rgba(12,22,16,.9);border-radius:9px;width:50px;display:flex;flex-direction:column;align-items:center;padding:7px 4px;gap:4px;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}.meter-track{height:clamp(84px,23vh,200px);width:14px;position:relative;background:#4c5b50;border-radius:7px}.meter-fill{position:absolute;bottom:0;left:0;right:0;background:#ffcc00;border-radius:7px;max-height:100%}.meter-mark{position:absolute;left:-5px;right:-5px;height:3px;background:#65f18a;border-radius:2px;transform:translateY(50%)}.meter-mark[hidden]{display:none}.meter-value{font-size:11px}.meter-target{font-size:9px;color:#85f4a0}.meter.hit .meter-fill{background:#65f18a}' +
     '@media(max-height:480px){.meter{top:30%}.meter-track{height:clamp(55px,20vh,100px)}.coach-note{bottom:90px}.quick{top:44%}}' +
-    '.good{color:#4ee07a}.bad{color:#ff8a6b}.lab-viewer[hidden]{display:none}.lab-viewer{position:fixed;inset:8px;z-index:10;background:#12251f;color:#edf5ee;border:1px solid #547061;border-radius:14px;padding:12px;display:flex;flex-direction:column;max-width:900px;margin:auto;box-shadow:0 0 0 100vmax #000a;font-size:13px}.lab-viewer-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}.lab-viewer-body{overflow:auto;min-height:0;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}.lab-viewer canvas{width:100%;height:auto;display:block;border-radius:8px}.lab-filters,.lab-downloads{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}.lab-filters select{max-width:100%;font:inherit}.lab-viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px system-ui;background:#20372b;padding:8px;border-radius:8px}' +
+    '.good{color:#4ee07a}.bad{color:#ff8a6b}.lab-viewer[hidden]{display:none}.lab-viewer{position:fixed;inset:8px;z-index:10;background:#12251f;color:#edf5ee;border:1px solid #547061;border-radius:14px;padding:12px;display:flex;flex-direction:column;max-width:900px;margin:auto;box-shadow:0 0 0 100vmax #000a;font-size:13px}.lab-viewer-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}.lab-viewer-body{overflow:auto;min-height:0;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch} .lab-viewer canvas{width:100%;height:auto;display:block;border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.map-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}.map-controls button{min-width:38px}.map-controls input{max-width:110px;accent-color:#ffcc00}.lab-filters,.lab-downloads{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}.lab-filters select{max-width:100%;font:inherit}.lab-viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px system-ui;background:#20372b;padding:8px;border-radius:8px}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.9 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.9.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=panel-body tabindex=0 aria-label="Scrollable Swingle settings">' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
@@ -869,7 +882,7 @@
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
-    '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Map <select data-v=mapBase><option value=course>Course map</option><option value=coordinates>Coordinates</option></select></label><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option><option value=routes>Route seed locations</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small><span data-v=mapTerrainStatus></span> Course colors: light green = green, medium green = fairway, dark green = rough, tan = sand, blue = water, gray = OB. Dotted route lines connect settled positions, not flight paths. Heat colors: blue = fewer, red = more. Scatter: teal = landing, orange = tree, red = water/OB.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
+    '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Map <select data-v=mapBase><option value=course>Course map</option><option value=coordinates>Coordinates</option></select></label><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option><option value=routes>Route seed locations</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><div class=map-controls><button data-a=mapMinus aria-label="Zoom out">−</button><b data-v=mapZoom>1.00×</b><button data-a=mapPlus aria-label="Zoom in">+</button><button data-a=mapFit>Fit hole</button><button data-a=mapReset>Fit all</button><label>Overlay <input type=range min=0 max=100 value=65 data-v=mapOpacity></label></div><div class=small>Pinch or use +/− to zoom. Drag on the map to move around. Swipe outside the map to scroll.</div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small><span data-v=mapTerrainStatus></span> Course colors: light green = green, medium green = fairway, dark green = rough, tan = sand, blue = water, gray = OB. Dotted route lines connect settled positions, not flight paths. Heat colors: blue = fewer, red = more. Scatter: teal = landing, orange = tree, red = water/OB.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
     '<div class=coach data-v=coach><div class=meter><span>POWER</span><div class=meter-track><i class=meter-fill></i><u class=meter-mark hidden></u></div><span class=meter-value>0%</span><span class=meter-target>--</span></div><button class=quick data-a=setupQuick hidden>Set club &amp; aim</button><div class=coach-note aria-live=polite><b></b><span></span></div></div>';
   document.body.appendChild(host);
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
@@ -892,7 +905,14 @@
   // settings body on vertical touch drags, without forwarding game input.
   const panelBody = q('.panel-body');
   const viewerBody=q('.lab-viewer-body'); let viewerTouch=null;
-  viewerBody.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('input,select,textarea')){viewerTouch=null;return;}const t=e.touches[0];viewerTouch={id:t.identifier,x:t.clientX,y:t.clientY,top:viewerBody.scrollTop,dragging:false};},{passive:true});
+  const mapCanvas=q('[data-v=mapCanvas]'),mapPointers=new Map();let mapFrame=0,mapFinish=0;
+  const mapPoint=e=>{const r=mapCanvas.getBoundingClientRect();return {x:(e.clientX-r.left)*mapCanvas.width/r.width,y:(e.clientY-r.top)*mapCanvas.height/r.height};};
+  const scheduleMap=()=>{if(!mapFrame)mapFrame=requestAnimationFrame(()=>{mapFrame=0;if(!q('[data-v=labViewer]').hidden)updateLabViewer(true,true);});clearTimeout(mapFinish);mapFinish=setTimeout(()=>{if(!q('[data-v=labViewer]').hidden)updateLabViewer();},150);};
+  mapCanvas.addEventListener('pointerdown',e=>{if(e.pointerType==='mouse'&&e.button!==0)return;mapPointers.set(e.pointerId,mapPoint(e));try{mapCanvas.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();});
+  mapCanvas.addEventListener('pointermove',e=>{if(!mapPointers.has(e.pointerId))return;const old=mapPointers.get(e.pointerId),next=mapPoint(e),other=[...mapPointers.entries()].find(([id])=>id!==e.pointerId)?.[1];if(other){const oldDist=Math.hypot(old.x-other.x,old.y-other.y),newDist=Math.hypot(next.x-other.x,next.y-other.y);if(oldDist>1)zoomMapAt(newDist/oldDist,(old.x+other.x)/2,(old.y+other.y)/2,mapCanvas.width,mapCanvas.height);mapCamera.dx+=(next.x-old.x)/2;mapCamera.dy+=(next.y-old.y)/2;}else{mapCamera.dx+=next.x-old.x;mapCamera.dy+=next.y-old.y;}mapPointers.set(e.pointerId,next);scheduleMap();e.preventDefault();});
+  for(const event of ['pointerup','pointercancel','lostpointercapture'])mapCanvas.addEventListener(event,e=>{mapPointers.delete(e.pointerId);scheduleMap();});
+  mapCanvas.addEventListener('wheel',e=>{e.preventDefault();const p=mapPoint(e);zoomMapAt(Math.exp(-e.deltaY*.002),p.x,p.y,mapCanvas.width,mapCanvas.height);scheduleMap();},{passive:false});
+  viewerBody.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('input,select,textarea,canvas')){viewerTouch=null;return;}const t=e.touches[0];viewerTouch={id:t.identifier,x:t.clientX,y:t.clientY,top:viewerBody.scrollTop,dragging:false};},{passive:true});
   viewerBody.addEventListener('touchmove',e=>{const v=viewerTouch;if(!v||e.touches.length!==1||viewerBody.scrollHeight<=viewerBody.clientHeight)return;const t=e.touches[0];if(t.identifier!==v.id)return;const dy=t.clientY-v.y,dx=t.clientX-v.x;if(!v.dragging&&Math.abs(dy)<Math.max(6,Math.abs(dx)))return;v.dragging=true;if(e.cancelable){e.preventDefault();viewerBody.scrollTop=v.top-dy;}},{passive:false});
   for(const type of ['touchend','touchcancel'])viewerBody.addEventListener(type,()=>{viewerTouch=null;},{passive:true});
   let scrollTouch = null;
@@ -954,7 +974,9 @@
     else if (a === 'labRoute') runLabSearch(true);
     else if (a === 'labCopy') copyLabResults();
     else if (a === 'labView') showLabViewer();
-    else if (a === 'labViewClose') q('[data-v=labViewer]').hidden=true;
+    else if (a === 'labViewClose') {mapPointers.clear();q('[data-v=labViewer]').hidden=true;}
+    else if(a==='mapPlus'||a==='mapMinus'){zoomMapAt(a==='mapPlus'?1.4:1/1.4,mapCanvas.width/2,(72+mapCanvas.height-64)/2,mapCanvas.width,mapCanvas.height);updateLabViewer();}
+    else if(a==='mapFit'||a==='mapReset'){resetMapCamera(a==='mapFit'?'hole':'all');updateLabViewer();}
     else if (a === 'labPNG') downloadLabFile('png');
     else if (a === 'labJSON') downloadLabFile('json');
     else if (a === 'labCSV') downloadLabFile('csv');
@@ -969,6 +991,7 @@
   });
   root.addEventListener('input', e => {
     const i = e.target, k = i.dataset && i.dataset.k;
+    if(i.dataset?.v==='mapOpacity'){mapCamera.opacity=clamp(Number(i.value)/100,0,1);scheduleMap();return;}
     if(['mapFilter','mapStage','mapStyle','mapBase'].includes(i.dataset?.v)){updateLabViewer();return;}
     const lk = i.dataset && i.dataset.lab;
     if (lk === 'misses') { lab.misses = i.checked; return; }
