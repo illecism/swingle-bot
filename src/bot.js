@@ -530,7 +530,7 @@
   // post-step events, never inferred terrain or exact collision points.
   const LAB_COLUMNS=['stage','route','club','requestedPowerPercent','modeledPowerPercent','aimRadians','startX','startZ','landingX','landingZ','surface','remainingYards','treeReported','waterOrOB','penalty','events'];
   function newLabAnalytics(c, mode) {
-    return {mode,course:c.day,hole:c.hi+1,start:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},rows:[],collisions:new Map(),routes:new Map(),missingLandings:0,collisionSamples:0,collisionSamplesTruncated:0};
+    return {mode,terrain:c.H,terrainCache:null,course:c.day,hole:c.hi+1,start:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},rows:[],collisions:new Map(),routes:new Map(),missingLandings:0,collisionSamples:0,collisionSamplesTruncated:0};
   }
   function labAddAnalytics(a,c,entry,stage,route='') {
     const o=entry.out, p=o.landing || {}, hazard=labHazard(o);
@@ -577,20 +577,34 @@
     if(!Number.isFinite(minX)){minX=minZ=0;maxX=maxZ=1;}
     const scale=Math.min((w-100)/Math.max(1,maxX-minX),(h-120)/Math.max(1,maxZ-minZ));
     const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2;
-    return {scale,project:p=>[w/2+(p.x-cx)*scale,h/2-(p.z-cz)*scale]};
+    return {scale,cx,cz,project:p=>[w/2+(p.x-cx)*scale,h/2-(p.z-cz)*scale],unproject:(x,y)=>({x:cx+(x-w/2)/scale,z:cz-(y-h/2)/scale})};
   }
   function labDensity(points,project,size=10) {
     const cells=new Map();
     for(const p of points){const [x,y]=project(p),i=Math.floor(x/size),j=Math.floor(y/size),key=i+','+j;cells.set(key,(cells.get(key)||0)+p.weight);}
     return cells;
   }
-  function renderLabMap(canvas,a,report,filter='all',stage='all',style='heat') {
+  const LAB_TERRAIN_COLORS={tee:'#81a86b',fairway:'#5c9257',rough:'#355e40',green:'#a8c77c',fringe:'#80a66c',sand:'#dac69b',water:'#356f99',ob:'#303c36',trees:'#254833',tree:'#254833',path:'#8e9290'};
+  function labTerrainGrid(a,geo,w,h) {
+    const key=[w,h,geo.cx,geo.cz,geo.scale].join('|');
+    if(a.terrainCache?.key===key)return a.terrainCache;
+    const cells=[],counts=Object.create(null),step=8;let known=0,unknown=0;
+    if(a.terrain)for(let y=66;y<h-56;y+=step)for(let x=25;x<w-25;x+=step){
+      const p=geo.unproject(x+step/2,y+step/2);let lie;
+      try{lie=String(sim.lieAt(a.terrain,p.x,p.z)).toLowerCase();}catch(e){lie='unknown';}
+      const color=Object.prototype.hasOwnProperty.call(LAB_TERRAIN_COLORS,lie)?LAB_TERRAIN_COLORS[lie]:null;
+      if(color){known++;counts[lie]=(counts[lie]||0)+1;cells.push([x,y,Math.min(step,w-25-x),Math.min(step,h-56-y),color]);}else unknown++;
+    }
+    return a.terrainCache={key,cells,known,unknown,counts,step};
+  }
+  function renderLabMap(canvas,a,report,filter='all',stage='all',style='heat',base='course') {
     const g=canvas.getContext('2d');if(!g)throw Error('Canvas unavailable');
     const w=canvas.width,h=canvas.height,points=labMapPoints(a,filter,stage),geo=labMapGeometry(a,points,w,h),project=geo.project;
     g.fillStyle='#12251f';g.fillRect(0,0,w,h);g.fillStyle='#dce8dd';g.font='bold 19px system-ui';g.fillText('Swingle Lab | '+a.course+' | Hole '+a.hole,20,30);
-    g.font='13px system-ui';g.fillStyle='#b8cbbf';g.fillText(filter+' / '+stage+' / '+style+' | coordinate plot, not course terrain',20,52);
+    const terrain=base==='course'?labTerrainGrid(a,geo,w,h):null,courseDrawn=!!terrain?.known;
+    g.font='13px system-ui';g.fillStyle='#b8cbbf';g.fillText(filter+' / '+stage+' / '+style+' | '+(courseDrawn?'sampled course surfaces':base==='course'?'terrain unavailable; coordinates':'coordinate grid'),20,52);
     const size=10,cells=labDensity(points,project,size);let max=1;for(const n of cells.values())max=Math.max(max,n);
-    g.strokeStyle='#294238';g.lineWidth=1;for(let x=40;x<w-25;x+=40){g.beginPath();g.moveTo(x,65);g.lineTo(x,h-55);g.stroke();}for(let y=65;y<h-50;y+=40){g.beginPath();g.moveTo(25,y);g.lineTo(w-25,y);g.stroke();}
+    if(courseDrawn){for(const [x,y,cw,ch,color] of terrain.cells){g.fillStyle=color;g.fillRect(x,y,cw,ch);}}else{g.strokeStyle='#294238';g.lineWidth=1;for(let x=40;x<w-25;x+=40){g.beginPath();g.moveTo(x,65);g.lineTo(x,h-55);g.stroke();}for(let y=65;y<h-50;y+=40){g.beginPath();g.moveTo(25,y);g.lineTo(w-25,y);g.stroke();}}
     if(style==='dots'){
       g.globalAlpha=.55;for(const p of points){const [x,y]=project(p);g.fillStyle=p.type==='tree'?'#fb8358':p.type==='hazard'?'#ef5d70':'#77d9ce';g.fillRect(x-1,y-1,3,3);}g.globalAlpha=1;
     }else{
@@ -608,7 +622,7 @@
       for(let i=0;i<12;i++){const t=i/11;g.fillStyle='hsl('+(205-200*t)+',90%,55%)';g.fillRect(legendX+i*12,h-19,12,8);}
       g.fillStyle='#dce8dd';g.font='10px system-ui';g.fillText('Low',legendX-23,h-10);g.fillText('High',legendX+147,h-10);
     }
-    return {points:points.length,max};
+    return {points:points.length,max,courseDrawn,terrainKnown:terrain?.known||0,terrainUnknown:terrain?.unknown||0};
   }
   function showLabViewer() {
     if(!lab.analytics||lab.running)return;
@@ -616,8 +630,9 @@
   }
   function updateLabViewer() {
     const a=lab.analytics;if(!a)return;
-    const filter=q('[data-v=mapFilter]').value,stage=q('[data-v=mapStage]').value,style=q('[data-v=mapStyle]').value;
-    renderLabMap(q('[data-v=mapCanvas]'),a,lab.exportData,filter,stage,style);
+    const filter=q('[data-v=mapFilter]').value,stage=q('[data-v=mapStage]').value,style=q('[data-v=mapStyle]').value,base=q('[data-v=mapBase]').value;
+    const map=renderLabMap(q('[data-v=mapCanvas]'),a,lab.exportData,filter,stage,style,base);
+    q('[data-v=mapTerrainStatus]').textContent=base==='coordinates'?'Coordinate grid.':map.courseDrawn?'Sampled course surfaces: '+map.terrainKnown.toLocaleString()+' classified cells, '+map.terrainUnknown+' unknown. Trees are not drawn unless reported by a simulation event.':'Course surfaces unavailable for this hole; showing coordinates instead.';
     const summary=labAnalyticsSummary(a);
     const hotspots=[...a.collisions.values()].filter(p=>stage==='all'||p.stage===Number(stage)).sort((a,b)=>b.count-a.count).slice(0,5);
     q('[data-v=mapStats]').textContent=summary.rows.toLocaleString()+' simulated outcomes · '+summary.missingLandings+' without valid settled coordinates. '+summary.collisionSamples.toLocaleString()+' sampled collision events. Heat density reflects search sampling, not real-world probability.\nTop reported collision cells (5 yd):\n'+(hotspots.map(p=>p.type+' | '+p.count+' samples | stage '+p.stage+' | x '+p.x.toFixed(1)+', z '+p.z.toFixed(1)).join('\n')||'None reported.');
@@ -715,7 +730,7 @@
       };
       const cancelled = () => epoch !== lab.epoch || S.tab !== 'lab' || ST.mode !== 'address' || posKey() !== key || innerWidth !== vw || innerHeight !== vh;
       paint();
-      if(history.terminal){report('Previous search already found '+history.terminal+'. Reset history to explore again.');return;}
+      const priorSuccess=!!history.terminal;
       history.batches++;batchStarted=true;report();
       for (let attempt = 0; attempt < firstBudget * 16 && totals.tested-initialFirst < firstBudget; attempt++) {
         if (cancelled()) { report('Stopped: cancelled or course changed.'); return; }
@@ -742,7 +757,7 @@
             if(twoShot)labKeepRouteSeed(routeSeeds,entry);
             if (!best || entry.score < best.score) best = entry;
             leaders.push(entry); leaders.sort((a,b) => a.score - b.score); if (leaders.length > 8) leaders.pop();
-            if (out.res === 'cup') { history.terminal='a simulated ace'; report('Stopped early: simulated ace found.'); return; }
+            if (out.res === 'cup' && !priorSuccess) { history.terminal='a simulated ace'; report('Stopped early: simulated ace found. Run again to explore more.'); return; }
           }
         } else history.duplicates++;
         if (performance.now() - lastYield >= 30 || attempt % 20 === 0) {
@@ -779,7 +794,7 @@
               const candidate={first:start.first,context:start.next,second:{ci:cand.ci,aim,p,so,out},score};
               labAddAnalytics(analytics,start.next,candidate.second,2,start.id);
               if(!bestRoute||score<bestRoute.score)bestRoute=candidate;
-              if(out.res==='cup'&&!out.tree&&!labHazard(out)&&!(out.penalty>0)){history.terminal='a clean simulated two-shot hole-out';report('Stopped early: clean simulated two-shot hole-out found.');return;}
+              if(out.res==='cup'&&!out.tree&&!labHazard(out)&&!(out.penalty>0)&&!priorSuccess){history.terminal='a clean simulated two-shot hole-out';report('Stopped early: clean simulated two-shot hole-out found. Run again to explore more.');return;}
             }
           } else history.duplicates++;
           if(performance.now()-lastYield>=30||j%20===0){report('Testing second shots…');await sleep(0);lastYield=performance.now();}
@@ -854,7 +869,7 @@
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
-    '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option><option value=routes>Route seed locations</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small>Coordinate plot, not a course map. Dotted route lines connect settled positions, not flight paths. Heat colors: blue = fewer, red = more. Scatter: teal = landing, orange = tree, red = water/OB.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
+    '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Map <select data-v=mapBase><option value=course>Course map</option><option value=coordinates>Coordinates</option></select></label><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option><option value=routes>Route seed locations</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small><span data-v=mapTerrainStatus></span> Course colors: light green = green, medium green = fairway, dark green = rough, tan = sand, blue = water, gray = OB. Dotted route lines connect settled positions, not flight paths. Heat colors: blue = fewer, red = more. Scatter: teal = landing, orange = tree, red = water/OB.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
     '<div class=coach data-v=coach><div class=meter><span>POWER</span><div class=meter-track><i class=meter-fill></i><u class=meter-mark hidden></u></div><span class=meter-value>0%</span><span class=meter-target>--</span></div><button class=quick data-a=setupQuick hidden>Set club &amp; aim</button><div class=coach-note aria-live=polite><b></b><span></span></div></div>';
   document.body.appendChild(host);
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
@@ -954,7 +969,7 @@
   });
   root.addEventListener('input', e => {
     const i = e.target, k = i.dataset && i.dataset.k;
-    if(['mapFilter','mapStage','mapStyle'].includes(i.dataset?.v)){updateLabViewer();return;}
+    if(['mapFilter','mapStage','mapStyle','mapBase'].includes(i.dataset?.v)){updateLabViewer();return;}
     const lk = i.dataset && i.dataset.lab;
     if (lk === 'misses') { lab.misses = i.checked; return; }
     if (lk === 'power') { if (i.value !== '') lab.power = clamp(Number(i.value) || 80, 4, 112); return; }
