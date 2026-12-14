@@ -1,4 +1,4 @@
-# Swingle Bot — v1.9.1 Beta
+# Swingle Bot — v2.0 Beta
 
 Simulation-only continuation and terrain visualization update. v1.4 Stable and v1.8 Beta remain unchanged. Live shot execution is unchanged. Beta settings use their own namespace.
 
@@ -18,6 +18,10 @@ Press Search / continue trajectories or Test / continue two-shot strategy again 
 
 Pinch or use +/− to zoom (1–12×), drag to pan, Fit hole to frame the start and pin, Fit all to restore the full simulation extent. Overlay slider controls density opacity. The course surface is sampled more finely when stationary (4 px instead of 8 px), with coarse sampling during gestures. Overlapping best/closest labels are merged when nearby. Swipe outside the canvas to scroll the results viewer. PNG export reflects the current map view. This remains a sampled surface plot, not game artwork or exact tree locations. Heat density is recalculated for the visible viewport. Map state resets when a new batch begins. Thirteen mocked geometry/rendering and static checks passed; actual Safari touch behavior and performance still need testing.
 
+## Remembered shot refinement
+
+After a search, Refine remembered shots (Lab) adds the selected budget to the last matching search mode and concentrates candidate generation around remembered leaders while retaining exploration. It uses the same deduplication history and cumulative results. Confidence test runs 100 alternate simulated RNG seeds at unchanged best-first-shot modeled inputs; those trials are separate from the search and do not replace the best shot. It is a sensitivity diagnostic, not a measured real-world probability or human swing accuracy estimate. Both features are simulation-only and do not apply a shot to live play. History remains in memory only; reload clears it. Eleven mocked and static checks passed, including two consecutive 2,000-shot batches with no repeat launches, confidence trial accounting, context guard and stable/live path preservation. Actual Safari and Chrome for iOS compatibility have not been tested.
+
 ## Exports
 
 - Copy Results: summary and detailed best/closest shot and route records, plus aggregate analytics; button says Copied boss! on successful clipboard copy.
@@ -36,5 +40,5 @@ v1.9 JavaScript parsing and 14 new mock checks passed, including consecutive 2,0
 Refresh Safari before switching builds. Pinned loader:
 
 ```javascript
-javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@81968fed173a0f6a0fbfe3799cd0e888c616985f/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v1.9.1%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
+javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@5b4874c90cd7608a148fa6f70c5fb60d84df9651/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v2.0%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
 ```
