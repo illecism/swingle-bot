@@ -1,4 +1,4 @@
-# Swingle Bot — v1.9 Beta
+# Swingle Bot — v1.9.1 Beta
 
 Simulation-only continuation and terrain visualization update. v1.4 Stable and v1.8 Beta remain unchanged. Live shot execution is unchanged. Beta settings use their own namespace.
 
@@ -13,6 +13,10 @@ Route comparison reports follow-up counts, green and cup counts, hazards, trees,
 ## Continuing search batches
 
 Press Search / continue trajectories or Test / continue two-shot strategy again to add the selected budget in new unique candidates. The history retains tested candidate keys, best and closest outcomes, search cursors, route seed results and cumulative analytics. Histories are isolated by course, hole, exact starting position, shot seed, lie, pin, numeric wind values, viewport dimensions and mode. Single-shot and two-shot histories are separate. Up to two recent histories are retained in memory; reloading the page clears them. Reset search history clears both histories. The first simulated success stops the batch early; a subsequent batch can continue exploring. Duplicate keys are based on quantized power and rounded angle at the relevant starting position. Some budgets may end early if unique candidates are exhausted. Fixed-shot variation tests remain separate. Exported reports include cumulative count, batch count and duplicates skipped.
+
+## Map navigation
+
+Pinch or use +/− to zoom (1–12×), drag to pan, Fit hole to frame the start and pin, Fit all to restore the full simulation extent. Overlay slider controls density opacity. The course surface is sampled more finely when stationary (4 px instead of 8 px), with coarse sampling during gestures. Overlapping best/closest labels are merged when nearby. Swipe outside the canvas to scroll the results viewer. PNG export reflects the current map view. This remains a sampled surface plot, not game artwork or exact tree locations. Heat density is recalculated for the visible viewport. Map state resets when a new batch begins. Thirteen mocked geometry/rendering and static checks passed; actual Safari touch behavior and performance still need testing.
 
 ## Exports
 
@@ -32,5 +36,5 @@ v1.9 JavaScript parsing and 14 new mock checks passed, including consecutive 2,0
 Refresh Safari before switching builds. Pinned loader:
 
 ```javascript
-javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@7ab7f026452b1ce6909d0f4038e7398f5b5df8ae/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v1.9%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
+javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@81968fed173a0f6a0fbfe3799cd0e888c616985f/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v1.9.1%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
 ```
