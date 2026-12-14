@@ -33,8 +33,8 @@
   const uni = (a, b) => a + (b - a) * Math.random();
   const sgn = () => (Math.random() < 0.5 ? -1 : 1);
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('swb_beta15_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('swb_beta15_' + k, JSON.stringify(v)); } catch (e) {} },
+    get(k, d) { try { const v = localStorage.getItem('swb_beta16_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('swb_beta16_' + k, JSON.stringify(v)); } catch (e) {} },
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, practiceErrors: false, deep: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
@@ -377,7 +377,7 @@
   }
 
   /* ---------- Practice Lab: isolated simulations, never live input ---------- */
-  const lab = { misses: false, count: 10, power: 80, running: false, epoch: 0 };
+  const lab = { misses: false, count: 10, power: 80, searchBudget: 2000, running: false, epoch: 0 };
   // Course snapshots may contain callable terrain helpers, which native
   // structuredClone cannot copy. Keep callable references, copy data, and
   // reject unknown host objects rather than falling back to live state.
@@ -436,6 +436,100 @@
     const d = out.res === 'cup' ? 0 : sim.distPinAt(c.H, out.x, out.z);
     return { result: out.res, remaining: Number.isFinite(d) ? d / YD : null };
   }
+  // The trajectory benchmark operates on a copy of the selected course.
+  // It never applies a candidate to live aim, club, or swing controls.
+  function labHalton(n, base) {
+    let f = 1, v = 0;
+    while (n > 0) { f /= base; v += f * (n % base); n = Math.floor(n / base); }
+    return v;
+  }
+  function labCoarseCandidate(i, clubs, pinAngle) {
+    const ci = clubs[i % clubs.length], j = Math.floor(i / clubs.length);
+    const powers = [.3, .5, .7, .85, 1, 1.12];
+    if (j < powers.length) return { ci, aim: pinAngle, p: powers[j] };
+    const k = Math.floor((j - powers.length) / 2) + 1;
+    const span = (j - powers.length) % 2 ? Math.PI : 70 * Math.PI / 180;
+    return { ci, aim: pinAngle + (2 * labHalton(k, 2) - 1) * span, p: .10 + 1.02 * labHalton(k, 3) };
+  }
+  function labTrace(c, ci, aim, p, opt) {
+    const b = sim.launch(c.H, c.x, c.z, ci, aim, p, 0, opt, sim.shotRng(c.day, c.hi, c.n));
+    let kind = null;
+    const events = new Set();
+    for (let n = 1; n <= sim.MAX_STEPS && !kind; n++) {
+      const ev = sim.shotStep(c.H, b, c.W, n);
+      if (typeof ev === 'string' && ev) events.add(ev);
+      if (ev && sim.TERMINAL[ev]) kind = ev;
+    }
+    const out = sim.settle(c.H, kind || 'rest', b, { x: c.x, z: c.z });
+    const tree = [...events].some(e => /tree|trunk|canopy|branch/i.test(e));
+    const remaining = out.res === 'cup' ? 0 : sim.distPinAt(c.H, out.x, out.z) / YD;
+    return { res: out.res, remaining: Number.isFinite(remaining) ? remaining : null, tree, events: [...events] };
+  }
+  function labRank(out) {
+    if (out.res === 'cup') return -1;
+    const hazard = out.res === 'water' || out.res === 'ob';
+    return (out.remaining == null ? 1e8 : out.remaining) + (hazard ? 1e6 : 0) + (out.tree ? 1e4 : 0);
+  }
+  function labRefineCandidate(i, leaders, budget) {
+    const r = leaders[i % leaders.length], k = Math.floor(i / leaders.length) + 1;
+    const scale = Math.max(.08, 1 - i / Math.max(1, budget));
+    return { ci: r.ci, aim: r.aim + (2 * labHalton(k, 2) - 1) * .3 * scale,
+      p: clamp(r.p + (2 * labHalton(k, 3) - 1) * .18 * scale, .035, 1.12) };
+  }
+  async function runLabSearch() {
+    if (lab.running || busy || ST.mode !== 'address' || S.tab !== 'lab') return;
+    const result = q('[data-v=labResult]');
+    lab.running = true; const epoch = ++lab.epoch;
+    try {
+      const c = labSnapshot(ctx()), key = posKey(), vw = innerWidth, vh = innerHeight;
+      const budget = lab.searchBudget, coarse = Math.floor(budget * .7);
+      const pinAngle = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z);
+      const clubs = CL.map((club, i) => i).filter(i => c.lie === 'green' ? !!CL[i].putter : (!CL[i].putter || sim.distPinAt(c.H,c.x,c.z) < 25));
+      if (!clubs.length || !Number.isFinite(pinAngle)) throw new Error('Course or club data unavailable');
+      const seen = new Set(), leaders = [], events = new Set();
+      const totals = { tested: 0, green: 0, cup: 0, hazard: 0, tree: 0 };
+      let best = null, refineSeeds = null, refineStart = 0, lastYield = performance.now();
+      const report = suffix => {
+        const bestText = best ? (best.out.res === 'cup' ? 'Simulated ace found!' : best.out.res + ' · ' + (best.out.remaining == null ? 'distance unavailable' : best.out.remaining.toFixed(1) + ' yd left')) : 'No valid result yet';
+        result.textContent = 'Course ' + c.day + ' · Hole ' + (c.hi + 1) + '\n' +
+          totals.tested + '/' + budget + ' trajectories · Green: ' + totals.green + ' · Aces: ' + totals.cup + '\n' +
+          'Water/OB: ' + totals.hazard + ' · Tree events: ' + totals.tree + '\nBest simulated result: ' + bestText + '\n' +
+          'Reported physics events: ' + ([...events].slice(0, 12).join(', ') || 'none') + '\n' +
+          (suffix || 'Searching…') + '\nSimulation only. No live shot applied.';
+      };
+      const cancelled = () => epoch !== lab.epoch || S.tab !== 'lab' || ST.mode !== 'address' || posKey() !== key || innerWidth !== vw || innerHeight !== vh;
+      paint(); report();
+      for (let attempt = 0; attempt < budget * 8 && totals.tested < budget; attempt++) {
+        if (cancelled()) { report('Stopped: cancelled or course changed.'); return; }
+        if (totals.tested >= coarse && !refineSeeds && leaders.length) { refineSeeds = leaders.slice(); refineStart = attempt; }
+        const cand = refineSeeds ? labRefineCandidate(attempt - refineStart, refineSeeds, budget - coarse) : labCoarseCandidate(attempt, clubs, pinAngle);
+        const aim = Math.atan2(Math.sin(cand.aim), Math.cos(cand.aim)), p = quant(cand.ci, cand.p);
+        const id = cand.ci + '|' + aim.toFixed(6) + '|' + p.toFixed(6);
+        if (!seen.has(id)) {
+          seen.add(id);
+          const so = swipeOpt(buildSwipe(cand.ci, p, pureStyle(cand.ci)), cand.ci, c.lie);
+          if (!so.mishap) {
+            const out = labTrace(labSnapshot(c), cand.ci, aim, so.power, so.opt);
+            totals.tested++;
+            if (out.res === 'green' || out.res === 'cup') totals.green++;
+            if (out.res === 'cup') totals.cup++;
+            if (out.res === 'water' || out.res === 'ob') totals.hazard++;
+            if (out.tree) totals.tree++;
+            for (const ev of out.events) events.add(ev);
+            const entry = { ci: cand.ci, aim, p, out, score: labRank(out) };
+            if (!best || entry.score < best.score) best = entry;
+            leaders.push(entry); leaders.sort((a,b) => a.score - b.score); if (leaders.length > 8) leaders.pop();
+            if (out.res === 'cup') { report('Stopped early: simulated ace found.'); return; }
+          }
+        }
+        if (performance.now() - lastYield >= 30 || attempt % 20 === 0) {
+          report(); await sleep(0); lastYield = performance.now();
+        }
+      }
+      report(totals.tested === budget ? 'Search complete.' : 'Search exhausted unique candidates before budget.');
+    } catch (e) { result.textContent = 'Trajectory search unavailable: ' + (e && e.message ? e.message : e); }
+    finally { lab.running = false; paint(); }
+  }
   async function runLab() {
     if (lab.running || busy || ST.mode !== 'address' || S.tab !== 'lab') return;
     const result = q('[data-v=labResult]');
@@ -488,12 +582,12 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.5.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.6 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
-    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run simulation</button><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div></div>' +
+    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option></select></label><button class=big data-a=labSearch>Search trajectories</button><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div></div>' +
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
@@ -527,6 +621,7 @@
     q('[data-v=rec]').textContent = !S.train ? 'Turn the overlay on and stand over the ball.' : fresh ? recText(tr.rec) : ST.mode === 'address' ? 'Reading the shot… ' + (tr.prog || '') : 'Waiting for your next shot';
     q('[data-a=setup]').disabled = busy || !S.train || !fresh || ST.mode !== 'address';
     q('[data-a=labRun]').disabled = busy || lab.running || ST.mode !== 'address';
+    q('[data-a=labSearch]').disabled = busy || lab.running || ST.mode !== 'address';
     q('[data-a=labStop]').hidden = !lab.running;
     qa('[data-lab]').forEach(i => { i.disabled = lab.running; });
   }
@@ -535,6 +630,7 @@
     if (b.dataset.t) { if (b.dataset.t !== 'lab') lab.epoch++; shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train' || S.tab === 'lab') S.autoplay = false; save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'labRun') runLab();
+    else if (a === 'labSearch') runLabSearch();
     else if (a === 'labStop') { lab.epoch++; q('[data-v=labResult]').textContent += '\nStopped.'; }
     else if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
@@ -550,6 +646,7 @@
     if (lk === 'misses') { lab.misses = i.checked; return; }
     if (lk === 'power') { if (i.value !== '') lab.power = clamp(Number(i.value) || 80, 4, 112); return; }
     if (lk === 'count') { lab.count = [10,50,100].includes(+i.value) ? +i.value : 10; return; }
+    if (lk === 'searchBudget') { lab.searchBudget = [500,2000,5000].includes(+i.value) ? +i.value : 2000; return; }
     if (!k) return;
     shotEpoch++;
     S[k] = i.type === 'checkbox' ? i.checked : +i.value;
