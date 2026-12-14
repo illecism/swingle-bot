@@ -38,6 +38,7 @@
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, practiceErrors: false, deep: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
+  if (S.tab === 'lab') S.tab = 'auto';
   const save = () => store.set('cfg', S);
 
   /* ---------- game state helpers ---------- */
@@ -241,7 +242,7 @@
     return true;
   };
   async function shoot(mode, fromAuto = false) {
-    if (busy) return;
+    if (busy || S.tab === 'lab') return;
     busy = true; const epoch = ++shotEpoch; paint();
     try {
       if (!(await ready())) return;
@@ -375,6 +376,50 @@
     aimTo(r.aim); tr.target = { p: r.p, out: r.out }; tr.tKey = setKey(); status('Club and aim are set. Pull down to the green line.'); paint();
   }
 
+  /* ---------- Practice Lab: isolated simulations, never live input ---------- */
+  const lab = { misses: false, count: 10, power: 80, running: false, epoch: 0 };
+  function labTrial(c, input, misses, index, warm) {
+    const putt = !!CL[input.ci].putter;
+    let aim = input.aim, p = quant(input.ci, input.power), sty = pureStyle(input.ci);
+    if (misses) {
+      const e = warm > 0 ? Math.pow(Math.max(0, 1 - index / warm), 0.8) : 0;
+      const hd = drawHuman(e);
+      aim += hd.err.aim;
+      p = quant(input.ci, p * hd.err.p);
+      sty = withErr(sty, hd.err, putt);
+    }
+    const so = swipeOpt(buildSwipe(input.ci, p, sty), input.ci, c.lie);
+    if (so.mishap) return { result: 'mishap', remaining: null };
+    const out = simShot({ ...c, n: c.n + index }, input.ci, aim, so.power, so.opt);
+    const d = out.res === 'cup' ? 0 : sim.distPinAt(c.H, out.x, out.z);
+    return { result: out.res, remaining: Number.isFinite(d) ? d / YD : null };
+  }
+  async function runLab() {
+    if (lab.running || busy || ST.mode !== 'address' || S.tab !== 'lab') return;
+    const result = q('[data-v=labResult]');
+    if (typeof structuredClone !== 'function') { result.textContent = 'This browser cannot safely isolate course data.'; return; }
+    lab.running = true; const epoch = ++lab.epoch;
+    try {
+      const raw = ctx(), c = structuredClone(raw);
+      const input = { ci: ST.club, aim: ST.aim, power: clamp(lab.power / 100, .035, 1.12) };
+      const misses = lab.misses, count = lab.count, warm = clamp(Number(S.warm) || 0, 0, 5000);
+      const totals = { cup: 0, hazard: 0, mishap: 0, sum: 0, valid: 0 };
+      const label = 'Course ' + c.day + ' · ' + (CL[input.ci].s || 'club') + ' · ' + Math.round(input.power * 100) + '% · Misses ' + (misses ? 'ON' : 'OFF');
+      paint();
+      for (let i = 0; i < count; i++) {
+        if (epoch !== lab.epoch || S.tab !== 'lab') return;
+        const trial = labTrial(structuredClone(c), input, misses, i, warm);
+        if (trial.result === 'cup') totals.cup++;
+        if (trial.result === 'water' || trial.result === 'ob') totals.hazard++;
+        if (trial.result === 'mishap') totals.mishap++;
+        if (trial.remaining != null) { totals.valid++; totals.sum += trial.remaining; }
+        result.textContent = label + '\n' + (i + 1) + '/' + count + ' simulated · Holed: ' + totals.cup + ' · Water/OB: ' + totals.hazard + ' · Mishaps: ' + totals.mishap + '\nAverage distance left: ' + (totals.valid ? (totals.sum / totals.valid).toFixed(1) + ' yd' : 'n/a');
+        if (i % 2 === 0) await sleep(0);
+      }
+    } catch(e) { result.textContent = 'Simulation unavailable: ' + (e && e.message ? e.message : e); }
+    finally { lab.running = false; paint(); }
+  }
+
   /* ---------- UI (shadow DOM so the game's CSS can't touch it) ---------- */
   const host = document.createElement('div');
   host.style.cssText = 'position:fixed;z-index:2147483000;top:0;left:0;';
@@ -383,7 +428,7 @@
     '*{box-sizing:border-box;font-family:-apple-system,system-ui,sans-serif}' +
     '.wrap{position:relative;z-index:2}.card{width:min(268px,calc(100vw - 16px));max-height:calc(100vh - 24px);overflow:auto;overscroll-behavior:contain;background:rgba(15,25,21,.97);color:#f2f5ef;border:1px solid #43534a;border-radius:16px;padding:12px;box-shadow:0 8px 28px #0006;font-size:13px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}' +
     '.hd{display:flex;align-items:center;gap:6px;margin-bottom:12px;touch-action:none;cursor:move}.brand{flex:1;min-width:0}.brand b{display:block;font-size:15px;letter-spacing:-.3px}.brand span{display:block;color:#aab9af;font-size:10px;margin-top:2px}.hd button{width:34px;height:36px;padding:0;font-size:18px}' +
-    'button{font:inherit;color:inherit;background:#293a31;border:1px solid transparent;border-radius:9px;padding:7px 10px;min-height:36px;touch-action:manipulation}button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #ffcc00;outline-offset:2px}' +
+    'button{font:inherit;color:inherit;background:#293a31;border:1px solid transparent;border-radius:9px;padding:7px 10px;min-height:36px;touch-action:manipulation}button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ffcc00;outline-offset:2px}' +
     'button:active{filter:brightness(1.3)}.big{width:100%;background:#ffcc00;color:#1b1b1b;font-weight:700;font-size:14px;min-height:40px;margin-top:6px}.big[disabled]{opacity:.5}' +
     '.tabs{display:flex;gap:3px;margin-bottom:12px;padding:3px;background:#0d1712;border-radius:10px}.tabs button{flex:1;padding:6px 0;background:transparent;color:#becbc3}.tabs button.on{background:#374c40;color:#fff;font-weight:700;border-color:#597366}' +
     '.pane{display:none}.pane.on{display:block}.row{display:flex;align-items:center;gap:8px;margin:7px 0;min-height:30px}.row input[type=range]{flex:1;min-width:0;accent-color:#ffcc00}.row input[type=checkbox]{flex:none;margin:0 2px 0 0}.row:has(input:disabled){opacity:.55}.mode-title{font-size:14px;font-weight:700;margin:2px 0 4px}' +
@@ -402,11 +447,12 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.4 experimental</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
-    '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.5 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
+    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run simulation</button><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div></div>' +
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
@@ -421,7 +467,7 @@
   function paint() {
     wrap.classList.toggle('mini', !!S.min);
     qa('[data-t]').forEach(b => { const on = b.dataset.t === S.tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
-    q('[data-v=pillMode]').textContent = S.tab === 'train' ? 'Caddie' : S.tab === 'assist' ? 'Assist' : 'Auto';
+    q('[data-v=pillMode]').textContent = S.tab === 'lab' ? 'Lab' : S.tab === 'train' ? 'Caddie' : S.tab === 'assist' ? 'Assist' : 'Auto';
     q('[data-v=caddieDetails]').hidden = !S.train;
     q('[data-v=warmDetails]').hidden = !S.human || !S.practiceErrors;
     qa('[data-p]').forEach(p => p.classList.toggle('on', p.dataset.p === S.tab));
@@ -439,21 +485,31 @@
     const fresh = tr.rec && tr.rKey === posKey();
     q('[data-v=rec]').textContent = !S.train ? 'Turn the overlay on and stand over the ball.' : fresh ? recText(tr.rec) : ST.mode === 'address' ? 'Reading the shot… ' + (tr.prog || '') : 'Waiting for your next shot';
     q('[data-a=setup]').disabled = busy || !S.train || !fresh || ST.mode !== 'address';
+    q('[data-a=labRun]').disabled = busy || lab.running || ST.mode !== 'address';
+    q('[data-a=labStop]').hidden = !lab.running;
+    qa('[data-lab]').forEach(i => { i.disabled = lab.running; });
   }
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.t) { shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train') S.autoplay = false; save(); paint(); return; }
+    if (b.dataset.t) { if (b.dataset.t !== 'lab') lab.epoch++; shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train' || S.tab === 'lab') S.autoplay = false; save(); paint(); return; }
     const a = b.dataset.a;
-    if (a === 'play') shoot('auto');
+    if (a === 'labRun') runLab();
+    else if (a === 'labStop') { lab.epoch++; q('[data-v=labResult]').textContent += '\nStopped.'; }
+    else if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
     else if (a === 'setup' || a === 'setupQuick') setupForMe();
     else if (a === 'min') { S.min = true; save(); paint(); place(); }
     else if (a === 'max') { S.min = false; save(); paint(); place(); }
-    else if (a === 'close') { shotEpoch++; S.autoplay = false; S.train = false; host.style.display = 'none'; }
+    else if (a === 'close') { lab.epoch++; shotEpoch++; S.autoplay = false; S.train = false; host.style.display = 'none'; }
     else if (a === 'reset') { store.set('hum_n', 0); paint(); }
   });
   root.addEventListener('input', e => {
-    const i = e.target, k = i.dataset && i.dataset.k; if (!k) return;
+    const i = e.target, k = i.dataset && i.dataset.k;
+    const lk = i.dataset && i.dataset.lab;
+    if (lk === 'misses') { lab.misses = i.checked; return; }
+    if (lk === 'power') { if (i.value !== '') lab.power = clamp(Number(i.value) || 80, 4, 112); return; }
+    if (lk === 'count') { lab.count = [10,50,100].includes(+i.value) ? +i.value : 10; return; }
+    if (!k) return;
     shotEpoch++;
     S[k] = i.type === 'checkbox' ? i.checked : +i.value;
     if (k === 'train' && !S.train) { tr.sw = null; coach.classList.remove('on'); }
@@ -477,7 +533,7 @@
       last.done = true; const L = ST.log[last.n], H = T.hole();
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
     }
-    if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
+    if (!S.autoplay || S.tab === 'lab' || busy || host.style.display === 'none') { apSince = 0; return; }
     if (T.tut && T.tut().step) { const b = $('tSkip'); if (b) b.click(); return; }
     if (ST.mode === 'intro') { introTap(); return; }
     if (ST.mode === 'address') { if (!apSince) apSince = performance.now(); else if (performance.now() - apSince > 700) { apSince = 0; shoot('auto', true); } return; }
