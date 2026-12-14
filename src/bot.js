@@ -378,6 +378,48 @@
 
   /* ---------- Practice Lab: isolated simulations, never live input ---------- */
   const lab = { misses: false, count: 10, power: 80, running: false, epoch: 0 };
+  // Course snapshots may contain callable terrain helpers, which native
+  // structuredClone cannot copy. Keep callable references, copy data, and
+  // reject unknown host objects rather than falling back to live state.
+  function copyLabData(value, path = 'course', seen = new Map()) {
+    if (value === null || typeof value !== 'object') return value;
+    if (seen.has(value)) return seen.get(value);
+    let result;
+    if (Array.isArray(value)) result = new Array(value.length);
+    else if (value instanceof Date) { result = new Date(value.getTime()); seen.set(value, result); return result; }
+    else if (value instanceof ArrayBuffer) { result = value.slice(0); seen.set(value, result); return result; }
+    else if (ArrayBuffer.isView(value)) {
+      const buffer = copyLabData(value.buffer, path + '.buffer', seen);
+      result = value instanceof DataView ? new DataView(buffer, value.byteOffset, value.byteLength) : new value.constructor(buffer, value.byteOffset, value.length);
+      seen.set(value, result); return result;
+    } else if (value instanceof Map) {
+      result = new Map(); seen.set(value, result);
+      let i = 0; for (const [key, item] of value) { result.set(copyLabData(key, path + '.key' + i, seen), copyLabData(item, path + '.value' + i, seen)); i++; }
+      return result;
+    } else if (value instanceof Set) {
+      result = new Set(); seen.set(value, result);
+      let i = 0; for (const item of value) result.add(copyLabData(item, path + '.item' + i++, seen));
+      return result;
+    } else {
+      const proto = Object.getPrototypeOf(value);
+      if (proto !== Object.prototype && proto !== null) throw new Error('Unsupported course object at ' + path + ' (' + Object.prototype.toString.call(value) + ')');
+      result = Object.create(proto);
+    }
+    seen.set(value, result);
+    for (const key of Reflect.ownKeys(value)) {
+      if (Array.isArray(value) && key === 'length') continue;
+      const desc = Object.getOwnPropertyDescriptor(value, key), loc = path + '.' + String(key);
+      if (!desc || !('value' in desc)) throw new Error('Unsupported course accessor at ' + loc);
+      Object.defineProperty(result, key, { value: copyLabData(desc.value, loc, seen), enumerable: desc.enumerable, configurable: true, writable: true });
+    }
+    return result;
+  }
+  function labSnapshot(value) {
+    if (typeof structuredClone === 'function') {
+      try { return structuredClone(value); } catch (e) { if (e.name !== 'DataCloneError') throw e; }
+    }
+    return copyLabData(value);
+  }
   function labTrial(c, input, misses, index, warm) {
     const putt = !!CL[input.ci].putter;
     let aim = input.aim, p = quant(input.ci, input.power), sty = pureStyle(input.ci);
@@ -397,10 +439,9 @@
   async function runLab() {
     if (lab.running || busy || ST.mode !== 'address' || S.tab !== 'lab') return;
     const result = q('[data-v=labResult]');
-    if (typeof structuredClone !== 'function') { result.textContent = 'This browser cannot safely isolate course data.'; return; }
     lab.running = true; const epoch = ++lab.epoch;
     try {
-      const raw = ctx(), c = structuredClone(raw);
+      const raw = ctx(), c = labSnapshot(raw);
       const input = { ci: ST.club, aim: ST.aim, power: clamp(lab.power / 100, .035, 1.12) };
       const misses = lab.misses, count = lab.count, warm = clamp(Number(S.warm) || 0, 0, 5000);
       const totals = { cup: 0, hazard: 0, mishap: 0, sum: 0, valid: 0 };
@@ -408,7 +449,7 @@
       paint();
       for (let i = 0; i < count; i++) {
         if (epoch !== lab.epoch || S.tab !== 'lab') return;
-        const trial = labTrial(structuredClone(c), input, misses, i, warm);
+        const trial = labTrial(labSnapshot(c), input, misses, i, warm);
         if (trial.result === 'cup') totals.cup++;
         if (trial.result === 'water' || trial.result === 'ob') totals.hazard++;
         if (trial.result === 'mishap') totals.mishap++;
@@ -447,7 +488,7 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.5 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.5.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
