@@ -377,6 +377,8 @@
   }
 
   /* ---------- Practice Lab: isolated simulations, never live input ---------- */
+  const LAB_BUDGETS = [500, 2000, 5000, 15000, 50000, 100000];
+  const normalizeLabBudget = v => LAB_BUDGETS.includes(Number(v)) ? Number(v) : 2000;
   const lab = { misses: false, count: 10, power: 80, searchBudget: 2000, running: false, epoch: 0 };
   // Course snapshots may contain callable terrain helpers, which native
   // structuredClone cannot copy. Keep callable references, copy data, and
@@ -482,7 +484,7 @@
     lab.running = true; const epoch = ++lab.epoch;
     try {
       const c = labSnapshot(ctx()), key = posKey(), vw = innerWidth, vh = innerHeight;
-      const budget = lab.searchBudget, coarse = Math.floor(budget * .7);
+      const budget = normalizeLabBudget(lab.searchBudget), coarse = Math.floor(budget * .7);
       const pinAngle = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z);
       const clubs = CL.map((club, i) => i).filter(i => c.lie === 'green' ? !!CL[i].putter : (!CL[i].putter || sim.distPinAt(c.H,c.x,c.z) < 25));
       if (!clubs.length || !Number.isFinite(pinAngle)) throw new Error('Course or club data unavailable');
@@ -582,13 +584,13 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.6.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v1.6.2 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=panel-body tabindex=0 aria-label="Scrollable Swingle settings">' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
-    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option></select></label><button class=big data-a=labSearch>Search trajectories</button><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div></div>' +
+    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option><option value=15000>15,000</option><option value=50000>50,000</option><option value=100000>100,000</option></select></label><div class=small>Large searches may be slow on phones. You can stop a running search.</div><button class=big data-a=labSearch>Search trajectories</button><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div></div>' +
     '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
@@ -678,7 +680,7 @@
     if (lk === 'misses') { lab.misses = i.checked; return; }
     if (lk === 'power') { if (i.value !== '') lab.power = clamp(Number(i.value) || 80, 4, 112); return; }
     if (lk === 'count') { lab.count = [10,50,100].includes(+i.value) ? +i.value : 10; return; }
-    if (lk === 'searchBudget') { lab.searchBudget = [500,2000,5000].includes(+i.value) ? +i.value : 2000; return; }
+    if (lk === 'searchBudget') { lab.searchBudget = normalizeLabBudget(i.value); return; }
     if (!k) return;
     shotEpoch++;
     S[k] = i.type === 'checkbox' ? i.checked : +i.value;
