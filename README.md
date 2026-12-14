@@ -1,11 +1,13 @@
-# Swingle Bot — v1.5.1 Beta
+# Swingle Bot — v1.6 Beta
 
-Experimental Practice Lab only. Stable v1.4 remains frozen. Open a course, choose a club and aim, open Lab, select power and 10/50/100 trials, then toggle Practice misses and Run simulation. The switch affects isolated simulations of the selected shot on current or older courses; it does not remove live-round safeguards. Simulated mishaps are counted but their final ball positions are not modeled. Trials use successive shot seeds; results are not a replay of real shots. Beta settings are stored separately. Native structuredClone is attempted first. The fallback copies supported data types and preserves callable course helpers by reference; helper closures are not isolated, and unsupported objects/accessors produce path-specific diagnostics. Live game integration has not been verified. Syntax and mock tests passed; live Safari and game physics integration remain unverified. Obstacle-aware planning is deferred.
+Stable v1.4 remains frozen. This beta extends the simulation-only Practice Lab. Open the course, go to Lab, select a trajectory budget of 500, 2,000 or 5,000 and press Search trajectories. The scan compares eligible clubs, wide angles (including the full circle), and power values on a fixed simulated shot seed, then refines promising candidates. It stops early for an ace. Results include trajectories tested, green/cup counts, water/OB, reported tree events and best simulated result. A tree event is counted only if the physics step explicitly returns a matching event name; no reported event does not prove clear obstacle passage. The benchmark does not apply the shot to the live game or submit scores. Practice misses remain available separately in the fixed-shot test and do not affect trajectory scanning. Existing live shot behavior is unchanged.
+
+Native clone fallback copies supported course data but retains references to callable helpers; their closures are not isolated. Unsupported objects return diagnostic errors. Course integration and iPhone runtime performance have not been verified. Seven focused helper tests and three mocked end-to-end tests (500 trajectories, early ace, cancellation) passed. The game physics module was not directly available for inspection, so collision event coverage and exact predictions are unverified.
 
 ## Install beta
 
-Refresh the game before switching builds. Use this pinned bookmarklet:
+Refresh Safari before switching versions. Use the pinned loader:
 
 ```javascript
-javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@c13fe944cfa22fbbd245be18bc676a4f428a15e7/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v1.5.1%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
+javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@1e51d37e02efefbc9ff8a93356eec3bdcecfaeb8/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v1.6%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
 ```
