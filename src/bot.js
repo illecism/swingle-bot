@@ -38,7 +38,7 @@
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
-  if(!['classic','human2'].includes(S.humanStyle))S.humanStyle='classic';
+  if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
 
@@ -51,7 +51,9 @@
   /* past course = round day is before today. Only then can Human mode switch on. */
   const isPast = () => { try { const R = T.round(); return !!(R && R.day && R.day < hl.dayKey()); } catch (e) { return false; } };
   const humanOn = () => S.human && isPast();
-  const human2Selected=()=>!!S.human&&S.humanStyle==='human2';
+  const human2Selected=()=>!!S.human&&['human2','human21'].includes(S.humanStyle);
+  const human21On=()=>human2Selected()&&S.humanStyle==='human21'&&isPast();
+  const humanLabel=()=>S.humanStyle==='human21'?'Human 2.1':'Human 2.0';
   const human2On = () => human2Selected()&&isPast();
   const backLen = putt => clamp(innerHeight * 0.3, 95, 230) * (putt ? 0.75 : 1);
   const quant = (ci, p) => { const L = backLen(CL[ci].putter); return clamp(Math.round(clamp(p, 0.035, 1.12) * L), Math.ceil(0.031 * L), Math.floor(1.12 * L)) / L; };
@@ -247,11 +249,186 @@
       sty:{tb:clamp((putt?400:640)*(1+scale*(.08*shared+.06*noise())),270,1250),
       ratio:clamp((putt?2:3.2)*Math.exp(tempo),.8,8),start:scale*(1.8*shared+1.3*noise()),bend:putt?0:scale*(3*shared+2.5*noise())}};
   }
+  /* Human 2.1: bounded strategy and confidence engine for past-course practice.
+     All candidate, follow-up and uncertainty calculations are non-input simulations. */
+  const PRACTICE21_TIERS={
+    beginner:{normal:240,hard:500,clubs:2,span:.11,refine:.18,hazard:.65,tree:.04,look:0,confidence:0,ms:3500},
+    casual:{normal:650,hard:1500,clubs:4,span:.28,refine:.28,hazard:1.3,tree:.15,look:0,confidence:0,ms:5000},
+    experienced:{normal:1600,hard:5000,clubs:6,span:.65,refine:.40,hazard:2.5,tree:.32,look:12,confidence:25,ms:8500},
+    expert:{normal:3000,hard:15000,clubs:Infinity,span:1.25,refine:.52,hazard:3.5,tree:.5,look:24,confidence:100,ms:12000}
+  };
+  function p21Halton(n,base){let f=1,v=0;while(n>0){f/=base;v+=f*(n%base);n=Math.floor(n/base);}return v;}
+  const p21Hazard=o=>o.res==='water'||o.res==='ob';
+  const p21Difficulty=(c,d)=>c.lie==='sand'||c.lie==='rough'||(c.lie!=='green'&&d>120)||(c.lie==='green'&&d>12);
+  function p21Budget(tier,c,d){return c.lie==='green'?Math.min(p21Difficulty(c,d)?tier.hard:tier.normal,p21Difficulty(c,d)?1500:500):p21Difficulty(c,d)?tier.hard:tier.normal;}
+  function p21Clubs(c,tier){
+    const d=sim.distPinAt(c.H,c.x,c.z),clubs=[];
+    if(c.lie!=='green'){
+      for(let ci=0;ci<PT;ci++){
+        const carry=ball.fullCarryM(CL[ci])*sim.lieMult(c.lie,CL[ci]);
+        if(Number.isFinite(carry)&&carry>0)clubs.push({ci,fit:Math.abs(Math.log(Math.max(1,d)/carry))+(carry<d?.45:0)});
+      }
+      clubs.sort((a,b)=>a.fit-b.fit);
+    }
+    const list=clubs.slice(0,tier.clubs).map(x=>x.ci);
+    if(c.lie==='green'||c.lie==='fringe'||d<25)list.unshift(PT);
+    return list.length?list:[PT];
+  }
+  function p21Power(c,ci){
+    const d=sim.distPinAt(c.H,c.x,c.z);
+    if(CL[ci].putter){
+      const lf=c.lie==='green'?1:c.lie==='fringe'?1.18:1.35;
+      return clamp(sim.puttEff(c.H,c.x,c.z)/Math.max(.01,sim.puttRange(c.H,c.x,c.z))/(lf*lf),.035,1.12);
+    }
+    const fc=Math.max(.01,ball.fullCarryM(CL[ci])*sim.lieMult(c.lie,CL[ci])),r=Math.min(d,fc*1.04)/fc;
+    return clamp(r>1?1+(r-1)/.4:CL[ci].wedge?(-.8+Math.sqrt(.64+.8*r))/.4:r,.035,1.12);
+  }
+  function p21Trace(c,ci,aim,p,opt){
+    const b=sim.launch(c.H,c.x,c.z,ci,aim,p,0,opt||pureOpt(ci),sim.shotRng(c.day,c.hi,c.n));
+    let kind=null,tree=false;
+    for(let n=1;n<=sim.MAX_STEPS&&!kind;n++){
+      const ev=sim.shotStep(c.H,b,c.W,n);
+      if(typeof ev==='string'&&/tree|trunk|canopy|branch/i.test(ev))tree=true;
+      if(ev&&sim.TERMINAL[ev])kind=ev;
+    }
+    return {...sim.settle(c.H,kind||'rest',b,{x:c.x,z:c.z}),tree};
+  }
+  function p21Score(c,out,tier){
+    if(out.res==='cup')return 0;
+    if(!Number.isFinite(out.x)||!Number.isFinite(out.z))return 50;
+    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:0)+(out.tree?tier.tree:0);
+  }
+  function p21Candidate(i,c,tier,clubs,aim0,full,seeds){
+    const ci=clubs[i%clubs.length],j=Math.floor(i/clubs.length),p0=p21Power(c,ci);
+    if(seeds.length&&i%3!==0){
+      const a=seeds[i%seeds.length],n=Math.floor(i/seeds.length)+1,band=n%4;
+      const spans=[.09,.035,.012,.003],powers=[.08,.035,.012,.005];
+      return {ci:a.ci,aim:full?a.aim+(2*p21Halton(n,2)-1)*spans[band]*tier.span/.65:aim0,p:clamp(a.p+(2*p21Halton(n,3)-1)*powers[band],.035,1.12)};
+    }
+    const wide=j%5===4;
+    const span=CL[ci].putter?Math.min(.7,tier.span*.5):tier.span;
+    const aim=full?(j===0?aim0:aim0+(2*p21Halton(j,2)-1)*span):aim0;
+    const p=j===0?p0:wide?.035+1.085*p21Halton(j,3):p0*(.50+.85*p21Halton(j,3));
+    return {ci,aim,p:clamp(p,.035,1.12)};
+  }
+  function p21Key(c,o,skill){
+    const w=c.W&&typeof c.W==='object'?Object.keys(c.W).sort().map(k=>[k,c.W[k]]).filter(x=>Number.isFinite(x[1])):c.W;
+    return JSON.stringify([c.day,c.hi,c.n,c.x,c.z,c.lie,c.H.pin.x,c.H.pin.z,w,innerWidth,innerHeight,o.full,o.ci,o.aim,skill]);
+  }
+  function p21Noise(seed){
+    let state=seed>>>0;
+    function u(){state=(Math.imul(state,1664525)+1013904223)>>>0;return (state+.5)/4294967296;}
+    return ()=>Math.sqrt(-2*Math.log(u()))*Math.cos(2*Math.PI*u());
+  }
+  function p21ConfidenceRank(row,stats){
+    // Mean expected cost plus an explicit hazard/mishap penalty. A robust
+    // cup is favored; a fragile nominal cup cannot trump a safer result by itself.
+    return stats.sum/stats.count+2*stats.hazards/stats.count-.35*stats.cups/stats.count+(row.routePenalty||0)*.2;
+  }
+  function p21UpdateUncertainty(session,record,actual){
+    const pred=record.pred,start=record.start;
+    if(!pred||!start||[pred.x,pred.z,actual.x,actual.z,start.x,start.z].some(v=>!Number.isFinite(v))||p21Hazard(pred)||p21Hazard({res:actual.r}))return false;
+    const error=Math.hypot(pred.x-actual.x,pred.z-actual.z),travel=Math.hypot(pred.x-start.x,pred.z-start.z);
+    const target=1+clamp(error/Math.max(1,travel*.05),0,1.5);
+    session.uncertainty=clamp(.75*session.uncertainty+.25*target,1,2.5);
+    session.feedbackCount++;
+    return true;
+  }
+  async function practice21Plan(c,o,session,skill,prog){
+    if(!human21On())throw new Error('Human 2.1 practice only');
+    const tier=PRACTICE21_TIERS[skill],d=sim.distPinAt(c.H,c.x,c.z);
+    const max=p21Budget(tier,c,d),start=performance.now(),deadline=start+tier.ms;
+    const key=p21Key(c,o,skill),clubs=o.full?p21Clubs(c,tier):[o.ci],aim0=o.full?Math.atan2(c.H.pin.x-c.x,c.H.pin.z-c.z):o.aim;
+    const memo=new Map(),leaders=[],stats={tested:0,primary:0,followups:0,confidence:0,cups:0,timedOut:false};
+    const cancelled=()=>!human21On()||(o.cancel&&o.cancel());
+    let yieldAt=start,best=null,bestSafe=null,refineSeeds=[],aceAt=null;
+    function ready(){if(cancelled())throw new Error('Practice search cancelled');if(performance.now()>=deadline){stats.timedOut=true;return false;}return stats.tested<max;}
+    async function pause(label){if(performance.now()-yieldAt>=24||stats.tested%32===0){prog&&prog('Human 2.1 · '+skill+' · '+label+' '+stats.tested+'/'+max);await sleep(0);yieldAt=performance.now();if(cancelled())throw new Error('Practice search cancelled');}}
+    function evaluate(a){
+      if(!ready())return false;
+      if(!Number.isFinite(a.aim)||!Number.isFinite(a.p)||!clubs.includes(a.ci))return true;
+      const p=quant(a.ci,a.p),id=a.ci+','+a.aim.toFixed(5)+','+p.toFixed(8);
+      if(memo.has(id))return true;
+      const out=p21Trace(c,a.ci,a.aim,p),cost=p21Score(c,out,tier),row={ci:a.ci,aim:a.aim,p,out,cost,routePenalty:0};
+      memo.set(id,row);stats.tested++;stats.primary++;if(out.res==='cup'){stats.cups++;if(aceAt===null)aceAt=stats.primary;}
+      if(out.res!=='cup'&&!p21Hazard(out)&&!out.tree&&(!bestSafe||row.cost<bestSafe.cost))bestSafe=row;
+      const cluster=leaders.findIndex(a=>a.ci===row.ci&&Math.abs(a.aim-row.aim)<.004&&Math.abs(a.p-row.p)<.008);
+      if(cluster<0)leaders.push(row);else if(row.cost<leaders[cluster].cost)leaders[cluster]=row;
+      leaders.sort((a,b)=>a.cost-b.cost);if(leaders.length>12)leaders.pop();best=leaders[0];
+      return true;
+    }
+    // Reuse only nominal candidate seeds from exactly the same starting context.
+    if(session.memory?.key===key){for(const a of session.memory.seeds){if(!evaluate(a))break;await pause('Remembered');}}
+    const reserve=Math.min(Math.floor(max*.65),(c.lie==='green'?0:tier.look*3)+tier.confidence*3);
+    const primaryLimit=Math.max(1,max-reserve);
+    for(let i=0;i<primaryLimit*5&&stats.primary<primaryLimit;i++){
+      if(!ready())break;
+      const refine=stats.primary>=Math.floor(primaryLimit*(1-tier.refine))||(tier.confidence>0&&best&&(stats.cups>0||(!p21Hazard(best.out)&&Number.isFinite(best.out.x)&&Number.isFinite(best.out.z)&&sim.distPinAt(c.H,best.out.x,best.out.z)<3)));
+      if(refine&&(!refineSeeds.length||i%32===0))refineSeeds=leaders.slice(0,8);
+      const a=p21Candidate(i,c,tier,clubs,aim0,o.full,refine?refineSeeds:[]);
+      if(!evaluate(a))break;
+      await pause(refine?'Refining':'Searching');
+      // Lower tiers may accept an excellent nominal result; higher tiers
+      // preserve their reserved analysis budget even when an ace is found.
+      if(stats.cups&&tier.confidence===0)break;
+      if(aceAt!==null&&tier.confidence>0&&stats.primary-aceAt>=(skill==='expert'?600:250)&&leaders.length>=3)break;
+    }
+    if(!best)throw new Error('No simulated practice candidate');
+    // Distinct finalists avoid spending every confidence or lookahead trial on
+    // numerically near-identical shots.
+    const finalists=[];
+    const distinct=a=>!finalists.some(b=>a.ci===b.ci&&Math.abs(a.aim-b.aim)<.004&&Math.abs(a.p-b.p)<.008);
+    for(const a of leaders){if(finalists.length>=(stats.cups&&bestSafe?2:3))break;if(distinct(a))finalists.push(a);}
+    if(stats.cups&&bestSafe&&!finalists.includes(bestSafe))finalists.push(bestSafe);
+    for(const a of leaders){if(finalists.length>=3)break;if(distinct(a))finalists.push(a);}
+    // Two-shot lookahead: sample bounded second shots from valid first-shot lies.
+    for(const row of finalists){
+      if(!o.full||c.lie==='green'||!tier.look||row.out.res==='cup'||p21Hazard(row.out)||!Number.isFinite(row.out.x)||!Number.isFinite(row.out.z))continue;
+      const c2={...c,x:row.out.x,z:row.out.z,n:c.n+1,lie:sim.lieAt(c.H,row.out.x,row.out.z)};
+      if(c2.lie==='water'||c2.lie==='ob')continue;
+      const cs=p21Clubs(c2,tier),aa=Math.atan2(c.H.pin.x-c2.x,c.H.pin.z-c2.z);
+      let second=Infinity,n=0;
+      for(let i=0;i<tier.look;i++){
+        if(!ready())break;
+        const a=p21Candidate(i,c2,tier,cs,aa,true,[]),out=p21Trace(c2,a.ci,a.aim,quant(a.ci,a.p));
+        stats.tested++;stats.followups++;n++;second=Math.min(second,p21Score(c2,out,tier));await pause('Looking ahead');
+      }
+      if(n===tier.look)row.routePenalty=1+second;
+    }
+    // All finalists receive the same count and deterministic noise sequence;
+    // incomplete confidence sets never outrank nominal candidates.
+    const checked=[];
+    for(const row of finalists){
+      if(!tier.confidence||!ready())break;
+      const cs={count:0,cups:0,hazards:0,sum:0};
+      const rng=p21Noise(137+c.n*19),profile={...session.profile,scale:session.profile.scale*session.uncertainty};
+      for(let i=0;i<tier.confidence;i++){
+        if(!ready())break;
+        const sample=practiceHumanShot(c,{ci:row.ci,aim:row.aim,power:row.p},profile,session.count,rng);
+        const so=swipeOpt(buildSwipe(row.ci,sample.p,sample.sty),row.ci,c.lie);
+        const out=so.mishap?{res:'mishap'}:p21Trace(c,row.ci,sample.aim,so.power,so.opt);
+        stats.tested++;stats.confidence++;cs.count++;if(out.res==='cup')cs.cups++;if(p21Hazard(out)||so.mishap)cs.hazards++;
+        cs.sum+=so.mishap?12:p21Score(c,out,tier);
+        await pause('Confidence');
+      }
+      if(cs.count===tier.confidence)checked.push({row,cs,score:p21ConfidenceRank(row,cs)});
+    }
+    if(checked.length===finalists.length&&checked.length){
+      checked.sort((a,b)=>a.score-b.score);best=checked[0].row;stats.selectedConfidence=checked[0].cs;
+    }else if(!tier.confidence){best=leaders[0];}
+    else if(o.full&&c.lie!=='green'&&finalists.every(a=>a.out.res==='cup'||p21Hazard(a.out)||a.routePenalty>0)){
+      // With incomplete confidence, use comparable complete next-shot estimates.
+      best=finalists.slice().sort((a,b)=>(a.cost+.25*a.routePenalty)-(b.cost+.25*b.routePenalty))[0];
+    }
+    if(cancelled())throw new Error('Practice search cancelled');
+    session.memory={key,seeds:leaders.slice(0,8).map(({ci,aim,p})=>({ci,aim,p}))};
+    return {...best,stats};
+  }
   let practiceSession=null;
   function practiceProfile(c,skill) {
     const round=T.round&&T.round();
-    if(!practiceSession||practiceSession.day!==c.day||practiceSession.round!==round||practiceSession.skill!==skill)
-      practiceSession={day:c.day,round,skill,profile:practiceHumanProfile(skill),count:0};
+    if(!practiceSession||practiceSession.day!==c.day||practiceSession.round!==round||practiceSession.skill!==skill||practiceSession.version!==S.humanStyle)
+      practiceSession={day:c.day,round,skill,version:S.humanStyle,profile:practiceHumanProfile(skill),count:0,uncertainty:1,feedbackCount:0,memory:null};
     return practiceSession;
   }
   const easeMotion=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
@@ -315,17 +492,20 @@
   };
   async function shoot(mode,fromAuto=false) {
     if(busy||(fromAuto&&human2Selected()))return;
-    if(human2Selected()&&!isPast()){status('Human 2.0 is available on past practice courses only.');return;}
+    if(human2Selected()&&!isPast()){status(humanLabel()+' is available on past practice courses only.');return;}
     const epoch=++shotEpoch;busy = true; paint();
     try {
       if (!(await ready())) return;
-      const c=ctx(),hum=humanOn(),h2=human2On(),hd=hum&&!h2?drawHuman(warmE()):null;
+      if(human2Selected()&&!isPast())throw new Error('Human practice mode unavailable on this course');
+      const c=ctx(),hum=humanOn(),h2=human2On(),h21=human21On(),hd=hum&&!h2?drawHuman(warmE()):null;
       const initialRound=T.round&&T.round(),vw=innerWidth,vh=innerHeight,logCount=ST.log?ST.log.length:0;
       const valid=()=>epoch===shotEpoch&&!document.hidden&&host.style.display!=='none'&&T.hole()===c.H&&(!T.round||T.round()===initialRound)&&ST.ball.x===c.x&&ST.ball.z===c.z&&(ST.log?ST.log.length:0)===logCount&&innerWidth===vw&&innerHeight===vh&&(!h2||human2On());
       if(!valid())throw new Error('Shot cancelled');
       const styFn = hd ? (ci => (CL[ci].putter ? hd.putt : hd.full)) : null;
-      let best;
-      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
+      let best,session=h2?practiceProfile(c,S.humanSkill):null;
+      if(h21&&(mode==='auto'||S.autopow)){
+        best=await practice21Plan(c,{full:mode==='auto',ci:ST.club,aim:ST.aim,cancel:()=>!valid()||ST.mode!=='address'},session,S.humanSkill,status);
+      }else if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else { const p = quant(ST.club, S.pow / 100); best = { ci: ST.club, aim: ST.aim, p }; }
       if(!valid()||ST.mode!=='address')throw new Error('Shot cancelled: state changed');
@@ -333,25 +513,25 @@
       if (ST.club !== best.ci) throw new Error('club changed');
       let p = best.p, sty = styFn ? styFn(best.ci) : pureStyle(best.ci);
       if (hd) { ST.aim += hd.err.aim; ST.previewDirty = true; p = quant(best.ci, p * hd.err.p); sty = withErr(sty, hd.err, CL[best.ci].putter); }
-      let session=null;
       if(h2){
-        session=practiceProfile(c,S.humanSkill);
         const sample=practiceHumanShot(c,{ci:best.ci,aim:best.aim,power:best.p},session.profile,session.count);
         p=sample.p;sty=sample.sty;
-        status('Human 2.0 · Setting aim…');
+        status(humanLabel()+' · Setting aim…');
         await practiceAimTo(sample.aim,()=>valid()&&ST.club===best.ci);
       }
       const sw = buildSwipe(best.ci, p, sty), so = swipeOpt(sw, best.ci, c.lie);
       const pred = so.mishap ? null : simShot(c, best.ci, ST.aim, so.power, so.opt);
       const pinA = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z), da = (ST.aim - pinA) * 57.3;
       const line = (CL[best.ci].putter ? 'PUT' : CL[best.ci].s) + ' · ' + (so.power * 100).toFixed(1) + '% · aim ' + Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'R' : 'L');
-      status(line + (pred ? ' → ' + fmt(c.H, pred) : ''));
-      last = { n: c.n, pred, hole: c.hi };
+      const report=best.stats?' · '+best.stats.tested+' sims / '+best.stats.followups+' follow-ups / '+best.stats.confidence+' confidence'+(best.stats.timedOut?' (time limit)':'')+(best.stats.selectedConfidence?' · modeled cups '+best.stats.selectedConfidence.cups+'/'+best.stats.selectedConfidence.count:''):'';
+      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report);
+      const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report};
+      if(!h21)last=record;
       const expectedAim=ST.aim;
       await sleep(mode === 'auto' ? 350 : 60);
       await skipTut();
       if(!valid()||ST.mode!=='address'||ST.club!==best.ci||ST.aim!==expectedAim)throw new Error('Shot cancelled: state changed');
-      if(h2){status('Human 2.0 · Swinging…');await practiceSwipe(sw,()=>valid()&&ST.club===best.ci);session.count++;}
+      if(h2){status(humanLabel()+' · Swinging…'+report);await practiceSwipe(sw,()=>valid()&&ST.club===best.ci);session.count++;if(h21)last=record;}
       else {doSwipe(sw);if(hum)store.set('hum_n',warmN()+1);}
     } catch (e) { status('⚠ ' + (e && e.message ? e.message : e)); }
     finally { busy = false; paint(); }
@@ -437,12 +617,12 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot 2.2</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 2.3</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Past practice courses only. Tap Play shot or Swing; auto-play is unavailable while Human 2.0 is selected.</div></div>' +
+    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option><option value=human21>Human 2.1</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Past practice courses only. Tap Play shot or Swing; auto-play is unavailable in Human 2.0/2.1.</div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
     '<div class=coach data-v=coach></div>';
@@ -460,9 +640,10 @@
     q('[data-v=pow]').textContent = (+S.pow).toFixed(1) + '%';
     q('[data-k=pow]').disabled = !!S.autopow;
     qa('.big').forEach(b => { b.disabled = busy; });
-    const past = isPast(), tag = q('[data-v=humtag]'), h2=S.humanStyle==='human2';
+    const past = isPast(), tag = q('[data-v=humtag]'), h2=['human2','human21'].includes(S.humanStyle);
     q('[data-v=humanStyleRow]').hidden=!S.human;q('[data-v=humanSkillRow]').hidden=!S.human||!h2;
     q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;
+    q('[data-v=human2Note]').textContent=S.humanStyle==='human21'?'Human 2.1: '+({beginner:'basic shot search',casual:'wider club and hazard checks',experienced:'lookahead and confidence checks',expert:'ace-focused refinement and confidence checks'}[S.humanSkill]||'practice search')+'. Past courses only; tap Play shot or Swing.':'Past practice courses only. Tap Play shot or Swing; auto-play is unavailable in Human 2.0/2.1.';
     q('[data-k=autoplay]').disabled=human2Selected();
     if(human2Selected()&&S.autoplay){S.autoplay=false;q('[data-k=autoplay]').checked=false;}
     tag.textContent = !S.human ? 'past courses only' : past ? 'on' : "off on today's course";
@@ -488,7 +669,7 @@
   root.addEventListener('input', e => {
     const i = e.target, k = i.dataset && i.dataset.k; if (!k) return;
     shotEpoch++;
-    if(k==='humanStyle'){if(!['classic','human2'].includes(i.value))return;S[k]=i.value;}
+    if(k==='humanStyle'){if(!['classic','human2','human21'].includes(i.value))return;S[k]=i.value;}
     else if(k==='humanSkill'){if(!Object.prototype.hasOwnProperty.call(PRACTICE_HUMAN_SKILLS,i.value))return;S[k]=i.value;}
     else S[k] = i.type === 'checkbox' ? i.checked : +i.value;
     if(human2Selected())S.autoplay=false;
@@ -507,8 +688,9 @@
   setInterval(() => {
     paint();
     if (S.train) trainerTarget();
-    if (last && ST.log && ST.log[last.n] && ST.log[last.n].r && !last.done) {
+    if (last && (!last.session||(T.hole()===last.H&&(!T.round||T.round()===last.round))) && ST.log && ST.log[last.n] && ST.log[last.n].r && !last.done) {
       last.done = true; const L = ST.log[last.n], H = T.hole();
+      if(last.session&&isPast()&&last.session===practiceSession)p21UpdateUncertainty(last.session,last,L);
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
     }
     if (!S.autoplay || human2Selected() || busy || host.style.display === 'none') { apSince = 0; return; }
@@ -547,4 +729,5 @@
   paint(); place();
   status('Ready · ' + (isPast() ? 'past course' : "today's course"));
 })();
+
 
