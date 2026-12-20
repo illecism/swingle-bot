@@ -1,6 +1,6 @@
-# Swingle Bot — 2.2 Main
+# Swingle Bot — 2.3 Main
 
-A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each shot, it runs the shot through the game's own physics code, so it knows where the ball will finish before it's hit.
+A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each automated shot, it uses the game's physics code to estimate the landing. Actual timed gestures and simulated results can differ.
 
 ## Install on iPhone (Safari)
 
@@ -20,12 +20,29 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 | **Caddie** | You swing yourself. An overlay shows the best club, aim and power, and where the ball will finish. *Set club + aim for me* sets them up. A live power bar and tempo coach run while you swipe. |
 | **Human Classic** | The original practice variation and warm-up controls. **Past courses only.** |
 | **Human 2.0** | Synthetic skill profiles, session tendencies and correlated power/aim/tempo variation, with frame-by-frame aim and practice swing motion. **Past practice courses only.** Explicit Play shot or Swing; auto-play is disabled while selected. |
+| **Human 2.1** | Four tier-specific practice planners with adaptive candidate search, risk-aware ranking and optional two-shot/uncertainty analysis. **Past courses only.** Manual trigger only. |
 
 Scores from Auto, Assist and Caddie on today's course count on the daily leaderboard. Past courses are practice only.
+## Human 2.1 practice intelligence
+
+Enable Human mode, select Human 2.1 and choose Beginner, Casual, Experienced or Expert. Classic and Human 2.0 remain selectable. Auto selects the club, nominal aim and power; Assist with Auto power searches power for the currently selected club and nominal aim, with the existing modeled swing variation. Assist with manual power uses the chosen power without the new strategy search.
+
+| Tier | Standard budget | Difficult budget | Follow-up trials per finalist | Confidence trials per finalist |
+| --- | ---: | ---: | ---: | ---: |
+| Beginner | 240 | 500 | 0 | 0 |
+| Casual | 650 | 1,500 | 0 | 0 |
+| Experienced | 1,600 | 5,000 | 12 | 25 |
+| Expert | 3,000 | 15,000 | 24 | 100 |
+
+These are caps across simulated first shots, follow-ups and confidence trials, not promised counts. Putts use lower caps (500 normally, up to 1,500 for difficult putts). Each tier has its own club breadth, angle span, refinement fraction and hazard/tree cost. Higher tiers test up to three distinct finalists, retain a non-cup safe alternative if available, and use bounded second-shot estimates from eligible first landings. A nominal cup triggers a limited refinement window before confidence testing; lower tiers may accept it immediately. A modelled cup is not a guaranteed ace.
+
+Time budgets are approximately 3.5/5/8.5/12 seconds (soft, checked between trials); a slow device may stop earlier in the search. Incomplete confidence comparisons do not replace the nominal ranking. Where comparable completed follow-ups are available, those can inform the fallback. Candidate seeds are remembered in memory only for the same exact starting context, skill and control mode. Within a practice round, available matched landing residuals adjust the modeled uncertainty used in the confidence trials, not the real aim or automatic feedback correction. The confidence samples use consistent modeled variation at the original shot seed; they are not real measured success probabilities. The game physics and actual timed swipe remain unverified on a physical iPhone.
+
+Validation: 36 mocked/static checks passed, including four-tier non-ace search depth, budget accounting, safe fallback/confidence completeness, daily gating, cancellation, and no changes to Classic and Human 2.0 swing-model functions or timed motion.
 
 ## Main versus beta
 
-Main has Auto, Assist and Caddie, with a Human mode toggle and Classic / Human 2.0 selector. In Human 2.0, choose Beginner, Casual, Experienced or Expert. The model profile resets with a new round or skill. The bias schedule is synthetic, not feedback-based learning or calibrated from recorded players. Aim is interpolated over frames and the practice swipe is sent over elapsed real time rather than using the existing instantaneous fake-clock path. The idealized physics prediction may differ from the actual timed swipe. Closing the panel, switching settings or tabs, changing the course/ball, hiding the page, resizing or an interrupted motion cancels before further shooting where possible; an already-launched shot cannot be undone. An unsupported gesture reports an error instead of retrying with another swing. Main's original restriction against Human mode on the daily course is retained.
+Main has Auto, Assist and Caddie, with a Human mode toggle and Classic / Human 2.0 / Human 2.1 selector. In Human 2.0 or 2.1, choose Beginner, Casual, Experienced or Expert. The model profile resets with a new round or skill. The bias schedule is synthetic, not feedback-based learning or calibrated from recorded players. Aim is interpolated over frames and the practice swipe is sent over elapsed real time rather than using the existing instantaneous fake-clock path. The idealized physics prediction may differ from the actual timed swipe. Closing the panel, switching settings or tabs, changing the course/ball, hiding the page, resizing or an interrupted motion cancels before further shooting where possible; an already-launched shot cannot be undone. An unsupported gesture reports an error instead of retrying with another swing. Main's original restriction against Human mode on the daily course is retained.
 
 The Practice Lab, map, remembered-shot search, trajectory search and confidence diagnostics remain on [beta/v2.1](https://github.com/illecism/swingle-bot/tree/beta/v2.1). No Lab code or tab is included in Main.
 
@@ -56,4 +73,5 @@ This rebuilds `dist/bot.min.js`, `dist/bookmarklet.txt` and `docs/index.html` (t
 - `dist/bot.min.js`: minified build
 - `docs/index.html`: install page with a Copy button (built from `docs/install.template.html`)
 - `build.mjs`: build script
+
 
