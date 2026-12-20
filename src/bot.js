@@ -81,6 +81,15 @@
     if (lie === 'ob' || lie === 'water') lie = 'rough';
     return (o.pen || 0) + strokesFrom(H, o.x, o.z, lie) + sim.distPinAt(H, o.x, o.z) * 1e-4;
   }
+  /* Is there water/OB within ~4m of this finish? A shot that stops a metre
+     from the lake scores like one in the middle of the fairway until the
+     real swing's extra curve or roll is added — the margin penalty makes
+     planners keep a safety buffer from hazards (null branch). */
+  function nearHazard(H, x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    for (const [dx, dz] of [[4,0],[-4,0],[0,4],[0,-4],[4,4],[-4,4],[4,-4],[-4,-4]]) { const l = sim.lieAt(H, x + dx, z + dz); if (l === 'water' || l === 'ob') return true; }
+    return false;
+  }
   const fmt = (H, o) => {
     if (o.res === 'cup') return 'IN THE HOLE';
     if (o.res === 'water') return 'Water (+1)';
@@ -203,7 +212,7 @@
       let opt = null, pw = p;
       if (o.sty) { const so = swipeOpt(buildSwipe(ci, p, o.sty(ci)), ci, c.lie); opt = so.opt; pw = so.power; }
       const out = simShot(c, ci, aim, pw, opt);
-      r = { ci, aim, p, out, cost: cost(H, out) };
+      r = { ci, aim, p, out, cost: cost(H, out) + (out.res !== 'water' && out.res !== 'ob' && nearHazard(H, out.x, out.z) ? 0.8 : 0) };
       memo.set(k, r); if (!best || r.cost < best.cost) best = r;
       return r;
     };
@@ -219,8 +228,8 @@
     let bkRow = null, bkMature = false;
     if (bk) {
       bkRow = ev(bk.ci, bk.aim, bk.p);
-      if (bkRow.cost === 0) { const e = bookSave(c, bkRow, 1); bkRow.book = { hit: true, plays: e ? e.plays : 1, tested: e ? e.tested : 1 }; return bkRow; }
-      bkMature = (bk.tested || 0) >= 1500 && bkRow.cost <= bk.cost + 0.15;
+      if (bkRow.cost === 0 && !bk.wet) { const e = bookSave(c, bkRow, 1); bkRow.book = { hit: true, plays: e ? e.plays : 1, tested: e ? e.tested : 1 }; return bkRow; }
+      bkMature = !bk.wet && (bk.tested || 0) >= 1500 && bkRow.cost <= bk.cost + 0.15;
       if (bkMature) prog && prog('Book · known shot, refining');
     }
     const jobs = [];
@@ -371,7 +380,7 @@
   function p21Score(c,out,tier){
     if(out.res==='cup')return 0;
     if(!Number.isFinite(out.x)||!Number.isFinite(out.z))return 50;
-    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:0)+(out.tree?tier.tree:0);
+    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:nearHazard(c.H,out.x,out.z)?tier.hazard*.5:0)+(out.tree?tier.tree:0);
   }
   function p21Candidate(i,c,tier,clubs,aim0,full,seeds){
     const ci=clubs[i%clubs.length],j=Math.floor(i/clubs.length),p0=p21Power(c,ci);
@@ -435,7 +444,7 @@
     }
     // Reuse only nominal candidate seeds from exactly the same starting context.
     if(session.memory?.key===key){for(const a of session.memory.seeds){if(!evaluate(a))break;await pause('Remembered');}}
-    if(bk){if(!clubs.includes(bk.ci))clubs.push(bk.ci);evaluate({ci:bk.ci,aim:bk.aim,p:bk.p});}
+    if(bk&&!bk.wet){if(!clubs.includes(bk.ci))clubs.push(bk.ci);evaluate({ci:bk.ci,aim:bk.aim,p:bk.p});}
     const reserve=Math.min(Math.floor(max*.65),(c.lie==='green'?0:tier.look*3)+tier.confidence*3);
     const primaryLimit=Math.max(1,max-reserve);
     for(let i=0;i<primaryLimit*5&&stats.primary<primaryLimit;i++){
@@ -604,7 +613,7 @@
       const bookNote=best.book?(best.book.hit?' · Book: known shot, visit '+best.book.plays+' ('+best.book.tested+' sims banked)':' · Book: saved for next time'):'';
       const dispNote=best.disp&&Math.abs(best.disp.shift)>=0.002?' · Dispersion: aim shifted '+(Math.abs(best.disp.shift)*57.3).toFixed(1)+'° for your spread':'';
       status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote+dispNote);
-      const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report};
+      const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report,bkKey:best.book?bookKey(c):null};
       if(!h21)last=record;
       const expectedAim=ST.aim;
       await sleep(mode === 'auto' ? 350 : 60);
@@ -771,7 +780,9 @@
     if (last && (!last.session||(T.hole()===last.H&&(!T.round||T.round()===last.round))) && ST.log && ST.log[last.n] && ST.log[last.n].r && !last.done) {
       last.done = true; const L = ST.log[last.n], H = T.hole();
       if(last.session&&last.session===practiceSession)p21UpdateUncertainty(last.session,last,L);
-      status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
+      let bookWet='';
+      if(last.bkKey){ const b=store.get('book',{}), e=b[last.bkKey]; if(e&&(L.r==='water'||L.r==='ob')){ e.wet=(e.wet||0)+1; e.cost=(e.cost||0)+3; if(e.wet>=2){ delete b[last.bkKey]; bookWet=' · Book: forgot that shot (wet twice in real play)'; } else bookWet=' · Book: marked that shot wet'; store.set('book',b); } }
+      status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }) + bookWet);
     }
     if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
     if (T.tut && T.tut().step) { const b = $('tSkip'); if (b) b.click(); return; }
