@@ -36,7 +36,7 @@
     get(k, d) { try { const v = localStorage.getItem('swb_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('swb_' + k, JSON.stringify(v)); } catch (e) {} },
   };
-  const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
+  const S = Object.assign({ tab: 'auto', autoplay: false, deep: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
   if(!['classic','human2'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
@@ -163,7 +163,10 @@
   /* ---------- planner: search club / aim / power with the real physics ---------- */
   async function plan(c, o, prog) {
     const H = c.H, pinA = Math.atan2(H.pin.x - c.x, H.pin.z - c.z), dPin = sim.distPinAt(H, c.x, c.z);
-    const memo = new Map(); let best = null;
+    /* Precision shot (deep, ported from dev/precision-human-v1.1): run the normal search first as a floor, so Precision can only beat it, never lose to it. */
+    const baseline = o.deep && o.full ? await plan(c, { ...o, deep: false }, prog) : null;
+    if (baseline && baseline.cost === 0) return baseline;
+    const memo = new Map(); let best = baseline;
     const ev = (ci, aim, p) => {
       p = quant(ci, p);
       const k = ci + ',' + aim.toFixed(6) + ',' + p.toFixed(6);
@@ -188,18 +191,20 @@
       if (c.lie !== 'green') {
         const reach = [], clubs = [];
         for (let i = 0; i < PT; i++) if (ball.fullCarryM(CL[i]) * sim.lieMult(c.lie, CL[i]) * 1.04 >= dPin) reach.push(i);
-        if (reach.length) { reach.sort((a, b) => ball.fullCarryM(CL[a]) - ball.fullCarryM(CL[b])); clubs.push(...reach.slice(0, 4)); } else clubs.push(0, 1, 2, 4);
+        if (reach.length) { reach.sort((a, b) => ball.fullCarryM(CL[a]) - ball.fullCarryM(CL[b])); clubs.push(...reach.slice(0, o.deep ? reach.length : 4)); } else clubs.push(...(o.deep ? Array.from({ length: PT }, (_, i) => i) : [0, 1, 2, 4]));
         for (const ci of clubs) {
           const k = CL[ci], fc = ball.fullCarryM(k) * sim.lieMult(c.lie, k), r = Math.min(dPin, fc * 1.04) / fc;
           const p0 = r > 1 ? 1 + (r - 1) / 0.4 : k.wedge ? (-0.8 + Math.sqrt(0.64 + 0.8 * r)) / 0.4 : r;
           const ps = [-0.2, -0.12, -0.06, 0, 0.05, 0.1].map(d => p0 + d).filter(p => p > 0.035 && p <= 1.12);
-          for (let a = -0.3; a <= 0.3001; a += 0.06) for (const p of ps) jobs.push([ci, pinA + a, p]);
+          const angles = o.deep ? 0.48 : 0.3, step = o.deep ? 0.04 : 0.06;
+          const powers = o.deep ? [...ps, p0 - 0.28, p0 - 0.16, p0 - 0.03, p0 + 0.025, p0 + 0.075, 1.12] : ps;
+          for (let a = -angles; a <= angles + 0.0001; a += step) for (const p of powers) if (Number.isFinite(p) && p > 0 && p <= 1.12) jobs.push([ci, pinA + a, p]);
         }
       }
       if (c.lie === 'green' || c.lie === 'fringe' || dPin < 25) {
         const lf = c.lie === 'green' ? 1 : c.lie === 'fringe' ? 1.18 : 1.35;
         const p0 = sim.puttEff(H, c.x, c.z) / sim.puttRange(H, c.x, c.z) / (lf * lf);
-        for (let a = -0.15; a <= 0.1501; a += 0.015) for (const m of [0.85, 0.95, 1, 1.05, 1.12, 1.2, 1.3, 1.45]) jobs.push([PT, pinA + a, p0 * m]);
+        for (let a = -(o.deep ? 0.3 : 0.15); a <= (o.deep ? 0.3001 : 0.1501); a += o.deep ? 0.01 : 0.015) for (const m of [0.85, 0.95, 1, 1.05, 1.12, 1.2, 1.3, 1.45]) jobs.push([PT, pinA + a, p0 * m]);
       }
     } else for (let p = 0.04; p <= 1.12; p += 0.02) jobs.push([o.ci, o.aim, p]);
     await run(jobs, 'Thinking');
@@ -212,7 +217,7 @@
       for (const r of pick) for (let i = o.full ? -st : 0; i <= (o.full ? st : 0); i++) for (let k = -st; k <= st; k++) j.push([r.ci, r.aim + i * da, r.p + k * dp]);
       await run(j, 'Fine-tuning');
     };
-    if (o.full) { await refine(4, 0.02, 0.03, 1); await refine(2, 0.007, 0.012, 1); await refine(1, 0.0025, 0.005, 1); if (CL[best.ci].putter) await refine(1, 0.001, 0.0025, 2); }
+    if (o.full) { await refine(4, 0.02, 0.03, 1); await refine(2, 0.007, 0.012, 1); await refine(1, 0.0025, 0.005, 1); if (CL[best.ci].putter) await refine(1, 0.001, 0.0025, 2); if (o.deep && best.cost !== 0) { const r = best, j = []; for (let a = -5; a <= 5; a++) for (let p = -3; p <= 3; p++) j.push([r.ci, r.aim + a * 0.0007, r.p + p / backLen(CL[r.ci].putter)]); await run(j, 'Precision'); } }
     else { await refine(2, 0, 0.006, 2); await refine(1, 0, 0.0015, 2); }
     return best;
   }
@@ -324,7 +329,7 @@
       if(!valid())throw new Error('Shot cancelled');
       const styFn = hd ? (ci => (CL[ci].putter ? hd.putt : hd.full)) : null;
       let best;
-      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
+      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, deep: S.deep, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else { const p = quant(ST.club, S.pow / 100); best = { ci: ST.club, aim: ST.aim, p }; }
       if(!valid()||ST.mode!=='address')throw new Error('Shot cancelled: state changed');
@@ -439,7 +444,7 @@
     '<div class=wrap><div class=card>' +
     '<div class=hd data-drag><b>⛳ Swingle Bot 2.2 Null</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
-    '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
+    '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=deep> Precision shot (slower, finer search)</label><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
     '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round in Human 2.0.</div></div>' +

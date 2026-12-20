@@ -17,7 +17,7 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 
 | Mode | What it does |
 | --- | --- |
-| **Auto** | Picks the club, aim and power, then swings cleanly: 3.2 : 1 tempo on full swings, 2 : 1 on putts. *Auto-play* plays the whole round. |
+| **Auto** | Picks the club, aim and power, then swings cleanly: 3.2 : 1 tempo on full swings, 2 : 1 on putts. *Auto-play* plays the whole round. *Precision shot* (checkbox in the Auto menu, restored from `dev/precision-human-v1.1`) runs the normal search as a floor, then a wider, finer search — every reachable club, a wider aim sweep, extra power samples, a finer putt sweep and a final ultra-fine Precision grid — so it can only beat the normal result, never lose to it. Slower. Applies to Play shot, the floating button, and Auto-play. |
 | **Assist** | You aim and pick the club with the game's controls, and the bot does the swipe. *Auto power* chooses the power, or you set it with the slider. |
 | **Caddie** | You swing yourself. An overlay shows the best club, aim and power, and where the ball will finish. *Set club + aim for me* sets them up. A live power bar and tempo coach run while you swipe. |
 | **Human Classic** | The original variation and warm-up controls. **Daily and past courses.** |
