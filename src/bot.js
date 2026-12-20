@@ -33,8 +33,8 @@
   const uni = (a, b) => a + (b - a) * Math.random();
   const sgn = () => (Math.random() < 0.5 ? -1 : 1);
   const store = {
-    get(k, d) { try { const v = localStorage.getItem('swb_beta20_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-    set(k, v) { try { localStorage.setItem('swb_beta20_' + k, JSON.stringify(v)); } catch (e) {} },
+    get(k, d) { try { const v = localStorage.getItem('swb_beta21_' + k) ?? localStorage.getItem('swb_beta20_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('swb_beta21_' + k, JSON.stringify(v)); } catch (e) {} },
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, practiceErrors: false, deep: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
@@ -379,7 +379,7 @@
   /* ---------- Practice Lab: isolated simulations, never live input ---------- */
   const LAB_BUDGETS = [500, 2000, 5000, 15000, 50000, 100000];
   const normalizeLabBudget = v => LAB_BUDGETS.includes(Number(v)) ? Number(v) : 2000;
-  const lab = { misses: false, count: 10, power: 80, searchBudget: 2000, running: false, epoch: 0, exportData: null, analytics: null, histories: new Map(), lastSearchMode: false };
+  const lab = { humanModel: 'ideal', skill: 'experienced', count: 10, power: 80, searchBudget: 2000, running: false, epoch: 0, exportData: null, analytics: null, histories: new Map(), lastSearchMode: false };
   // Course snapshots may contain callable terrain helpers, which native
   // structuredClone cannot copy. Keep callable references, copy data, and
   // reject unknown host objects rather than falling back to live state.
@@ -422,10 +422,30 @@
     }
     return copyLabData(value);
   }
-  function labTrial(c, input, misses, index, warm) {
+  // Illustrative synthetic player, isolated from all live input.
+  const LAB_HUMAN_SKILLS={beginner:1.8,casual:1.2,experienced:.7,expert:.38};
+  function labHumanProfile(skill, random=gauss) {
+    const scale=LAB_HUMAN_SKILLS[skill]??.7;
+    return {scale,powerBias:clamp(random(),-2,2)*.018*scale,aimBias:clamp(random(),-2,2)*.008*scale,tempoBias:clamp(random(),-2,2)*.045*scale};
+  }
+  function labHumanShot(c,input,profile,index,random=gauss) {
+    const putt=!!CL[input.ci].putter,difficulty=c.lie==='sand'?1.5:c.lie==='rough'?1.25:1;
+    const scale=profile.scale*difficulty*(1+Math.max(0,input.power-.85)*1.3),adaptation=1/Math.sqrt(1+index/15);
+    const noise=()=>clamp(random(),-4,4), shared=noise();
+    const powerError=profile.powerBias*adaptation+scale*(.023*shared+.018*noise());
+    const aimError=profile.aimBias*adaptation+scale*(.006*shared+.008*noise());
+    const tempo=profile.tempoBias*adaptation+scale*(.04*shared+.06*noise());
+    return {aim:input.aim+aimError,p:quant(input.ci,input.power*(1+powerError)),
+      sty:{tb:clamp((putt?400:640)*(1+scale*(.08*shared+.06*noise())),270,1250),
+      ratio:clamp((putt?2:3.2)*Math.exp(tempo),.8,8),start:scale*(1.8*shared+1.3*noise()),bend:putt?0:scale*(3*shared+2.5*noise())}};
+  }
+  function labTrial(c, input, misses, index, warm, model=misses?'classic':'ideal',profile=null,prepared=null) {
     const putt = !!CL[input.ci].putter;
     let aim = input.aim, p = quant(input.ci, input.power), sty = pureStyle(input.ci);
-    if (misses) {
+    if(model==='human2'){
+      const sample=prepared||labHumanShot(c,input,profile,index);
+      ({aim,p,sty}=sample);
+    } else if (misses) {
       const e = warm > 0 ? Math.pow(Math.max(0, 1 - index / warm), 0.8) : 0;
       const hd = drawHuman(e);
       aim += hd.err.aim;
@@ -554,7 +574,7 @@
       collisionCellSizeYards:5,collisionCells:a.collisions.size,routeComparison:[...a.routes.values()].map(r=>({...r}))};
   }
   function labDataFile(a,report) {
-    return {version:'2.0-beta',simulationOnly:true,mode:a.mode,course:a.course,hole:a.hole,coordinateUnits:'native game coordinates',start:a.start,pin:a.pin,columns:LAB_COLUMNS,rows:a.rows,collisionCells:[...a.collisions.values()],analytics:labAnalyticsSummary(a),report};
+    return {version:'2.1-beta',simulationOnly:true,mode:a.mode,course:a.course,hole:a.hole,coordinateUnits:'native game coordinates',start:a.start,pin:a.pin,columns:LAB_COLUMNS,rows:a.rows,collisionCells:[...a.collisions.values()],analytics:labAnalyticsSummary(a),report};
   }
   function labCSV(a) {
     const escape=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
@@ -679,7 +699,7 @@
     btn.textContent=ok?'Copied boss!':'Select text and copy';
   }
   function clearLabExport() {
-    resetMapCamera();lab.exportData=null; lab.analytics=null; q('[data-v=labViewer]').hidden=true;
+    q('[data-v=labGesture]').hidden=true;q('[data-v=labGestureNote]').hidden=true;resetMapCamera();lab.exportData=null; lab.analytics=null; q('[data-v=labViewer]').hidden=true;
     q('[data-a=labCopy]').textContent='Copy Results';
     q('[data-v=labExport]').hidden=true;
   }
@@ -768,7 +788,7 @@
         const record=e=>e?labShotRecord(c,e.ci,e.aim,e.p,e.so,e.out):null;
         const route=bestRoute?{first:record(bestRoute.first),second:labShotRecord(bestRoute.context,bestRoute.second.ci,bestRoute.second.aim,bestRoute.second.p,bestRoute.second.so,bestRoute.second.out),rank:bestRoute.score}:null;
         const wind={}; if(c.W && typeof c.W==='object') for(const k of Object.keys(c.W))if(Number.isFinite(c.W[k]))wind[k]=c.W[k];
-        lab.exportData={version:'2.0-beta',mode:twoShot?'two-shot':'single-shot',simulationOnly:true,course:c.day,hole:c.hi+1,initialShotSeedIndex:c.n,startingLie:c.lie,startingPosition:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},wind,coordinateUnits:'native game coordinates (distance converted to yards)',budget,firstShotBudget:firstBudget,precisionRefinement:precision,confidence:history.confidence,history:{scope:'current page session, same course/start/seed/mode/viewport',batches:history.batches,newInBatch:totalTested-initialTotal,cumulativeTested:totalTested,duplicateCandidatesSkipped:history.duplicates,duplicatesSkippedThisBatch:history.duplicates-initialDuplicates,attemptedFirstKeys:seen.size},totals:{...totals},secondShotTotals:{tested:secondTested,green:secondGreens,cup:secondCups,tree:secondTrees,hazard:secondHazards},routeSeeds:routeSeeds.length,reportedEvents:[...events],closestShot:record(closest),bestRankedShot:record(best),bestTwoShotRoute:route,status:statusText,notes:'Fixed simulated seed per stage; second shot uses next seed. Event positions are post-step samples, not exact impact points. No reported collision does not prove clearance. Ranked route is a heuristic, not a guaranteed result.'};
+        lab.exportData={version:'2.1-beta',mode:twoShot?'two-shot':'single-shot',simulationOnly:true,course:c.day,hole:c.hi+1,initialShotSeedIndex:c.n,startingLie:c.lie,startingPosition:{x:c.x,z:c.z},pin:{x:c.H.pin.x,z:c.H.pin.z},wind,coordinateUnits:'native game coordinates (distance converted to yards)',budget,firstShotBudget:firstBudget,precisionRefinement:precision,confidence:history.confidence,history:{scope:'current page session, same course/start/seed/mode/viewport',batches:history.batches,newInBatch:totalTested-initialTotal,cumulativeTested:totalTested,duplicateCandidatesSkipped:history.duplicates,duplicatesSkippedThisBatch:history.duplicates-initialDuplicates,attemptedFirstKeys:seen.size},totals:{...totals},secondShotTotals:{tested:secondTested,green:secondGreens,cup:secondCups,tree:secondTrees,hazard:secondHazards},routeSeeds:routeSeeds.length,reportedEvents:[...events],closestShot:record(closest),bestRankedShot:record(best),bestTwoShotRoute:route,status:statusText,notes:'Fixed simulated seed per stage; second shot uses next seed. Event positions are post-step samples, not exact impact points. No reported collision does not prove clearance. Ranked route is a heuristic, not a guaranteed result.'};
         result.textContent = 'Course ' + c.day + ' · Hole ' + (c.hi + 1) + '\n' +
           (totalTested-initialTotal) + '/' + budget + ' new trajectories · '+totalTested+' lifetime in this history · Batch '+history.batches+'\nDuplicates skipped: '+history.duplicates+'\nGreen: ' + totals.green + ' · Aces: ' + totals.cup + '\n' +
           'Water/OB: ' + totals.hazard + ' · Tree events: ' + totals.tree + '\n' +
@@ -854,20 +874,60 @@
     } catch (e) { result.textContent = 'Trajectory search unavailable: ' + (e && e.message ? e.message : e); }
     finally { if(lab.exportData&&lab.analytics)lab.exportData.analytics=labAnalyticsSummary(lab.analytics); lab.running = false; paint(); }
   }
-  async function runLab() {
+  // Animate only the Lab's own canvas, with no game input or state writes.
+  const labEase=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  function labPreviewFrame(sample,elapsed,inputAim) {
+    const aimMs=450,backMs=sample.sty.tb,downMs=backMs/sample.sty.ratio,t=elapsed-aimMs;
+    const turn=Math.atan2(Math.sin(sample.aim-inputAim),Math.cos(sample.aim-inputAim));
+    const phase=t<0?'Aiming':t<backMs?'Pulling back':t<backMs+downMs?'Releasing':'Released';
+    const pull=t<0?0:t<backMs?labEase(t/backMs):t<backMs+downMs?1-labEase((t-backMs)/downMs):0;
+    return {phase,aimOffset:turn*labEase(elapsed/aimMs),power:sample.p*pull,done:t>=backMs+downMs};
+  }
+  function drawLabPreview(canvas,frame,sample) {
+    const g=canvas.getContext('2d'),w=canvas.width,h=canvas.height,cx=w*.50,top=46,base=93,reach=105;
+    g.clearRect(0,0,w,h);g.fillStyle='#14261e';g.fillRect(0,0,w,h);
+    g.font='12px system-ui';g.fillStyle='#c3d6c8';g.fillText('Aim offset '+(frame.aimOffset*180/Math.PI).toFixed(2)+'°',12,17);
+    g.strokeStyle='#779284';g.lineWidth=2;g.beginPath();g.moveTo(cx,top+16);g.lineTo(cx,top-16);g.stroke();
+    const a=frame.aimOffset;g.strokeStyle='#ffcc00';g.lineWidth=3;g.beginPath();g.moveTo(cx,top+16);g.lineTo(cx+Math.sin(a)*34,top+16-Math.cos(a)*34);g.stroke();
+    g.strokeStyle='#51695a';g.lineWidth=4;g.beginPath();g.moveTo(cx,base);g.lineTo(cx,base+reach*1.12);g.stroke();
+    const target=base+reach*sample.p;g.strokeStyle='#86d9aa';g.setLineDash([5,4]);g.beginPath();g.moveTo(cx-40,target);g.lineTo(cx+40,target);g.stroke();g.setLineDash([]);
+    const y=base+reach*frame.power;g.strokeStyle='#ffcc00';g.lineWidth=4;g.beginPath();g.moveTo(cx,base);g.lineTo(cx,y);g.stroke();
+    g.fillStyle='#ffcc00';g.beginPath();g.arc(cx,y,8,0,Math.PI*2);g.fill();
+    g.font='12px system-ui';g.fillStyle='#e8f3ea';g.fillText('Pull '+Math.round(frame.power*100)+'%',12,h-12);g.fillText('Target '+Math.round(sample.p*100)+'%',w-100,h-12);
+  }
+  async function playLabPreview(sample,inputAim,cancelled) {
+    const canvas=q('[data-v=labGesture]'),note=q('[data-v=labGestureNote]');
+    canvas.hidden=false;note.hidden=false;
+    const started=performance.now();
+    for(;;){
+      if(cancelled()){note.textContent='Preview stopped.';return false;}
+      const frame=labPreviewFrame(sample,performance.now()-started,inputAim);
+      drawLabPreview(canvas,frame,sample);note.textContent=frame.phase+' · simulated gesture';
+      if(frame.done)return true;
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+    }
+  }
+  async function runLab(preview=false) {
     if (lab.running || busy || ST.mode !== 'address' || S.tab !== 'lab') return;
     const result = q('[data-v=labResult]');
     clearLabExport(); lab.running = true; const epoch = ++lab.epoch;
     try {
       const raw = ctx(), c = labSnapshot(raw), analytics=lab.analytics=newLabAnalytics(c,'fixed-shot');
       const input = { ci: ST.club, aim: ST.aim, power: clamp(lab.power / 100, .035, 1.12) };
-      const misses = lab.misses, count = lab.count, warm = clamp(Number(S.warm) || 0, 0, 5000);
+      const model=lab.humanModel,misses=model==='classic',count=preview?1:lab.count,warm=clamp(Number(S.warm)||0,0,5000);
+      const profile=model==='human2'?labHumanProfile(lab.skill):null;
+      const initialKey=posKey(), initialHole=T.hole(), initialWidth=innerWidth,initialHeight=innerHeight;
+      const cancelled=()=>epoch!==lab.epoch||S.tab!=='lab'||host.style.display==='none'||ST.mode!=='address'||posKey()!==initialKey||T.hole()!==initialHole||innerWidth!==initialWidth||innerHeight!==initialHeight;
       const totals = { cup: 0, hazard: 0, mishap: 0, sum: 0, valid: 0 }; let closest=null,best=null;
-      const label = 'Course ' + c.day + ' · ' + (CL[input.ci].s || 'club') + ' · ' + Math.round(input.power * 100) + '% · Misses ' + (misses ? 'ON' : 'OFF');
+      const label = 'Course ' + c.day + ' · ' + (CL[input.ci].s || 'club') + ' · ' + Math.round(input.power * 100) + '% · ' + (model==='human2'?'Human 2.0 · '+lab.skill:model==='classic'?'Human Classic':'Ideal');
       paint();
       for (let i = 0; i < count; i++) {
-        if (epoch !== lab.epoch || S.tab !== 'lab') return;
-        const trial = labTrial(labSnapshot(c), input, misses, i, warm);
+        if(cancelled())return;
+        const prepared=model==='human2'?labHumanShot(c,input,profile,i):null;
+        if(preview&&prepared&&!(await playLabPreview(prepared,input.aim,cancelled)))return;
+        if(cancelled())return;
+        const trial=labTrial(labSnapshot(c),input,misses,i,warm,model,profile,prepared);
+        if(preview&&prepared)q('[data-v=labGestureNote]').textContent='Simulated result: '+trial.result+(trial.remaining==null?'':' · '+trial.remaining.toFixed(1)+' yd left');
         labAddAnalytics(analytics,trial.context,trial.entry,1);
         if(trial.remaining!=null){const rec=labShotRecord(trial.context,trial.entry.ci,trial.entry.aim,trial.entry.p,trial.entry.so,trial.entry.out);if(!closest||rec.remainingYards<closest.remainingYards)closest=rec;if(!best||labRank(trial.entry.out)<best.rank)best={rank:labRank(trial.entry.out),shot:rec};}
         if (trial.result === 'cup') totals.cup++;
@@ -875,7 +935,7 @@
         if (trial.result === 'mishap') totals.mishap++;
         if (trial.remaining != null) { totals.valid++; totals.sum += trial.remaining; }
         result.textContent = label + '\n' + (i + 1) + '/' + count + ' simulated · Holed: ' + totals.cup + ' · Water/OB: ' + totals.hazard + ' · Mishaps: ' + totals.mishap + '\nAverage distance left: ' + (totals.valid ? (totals.sum / totals.valid).toFixed(1) + ' yd' : 'n/a');
-        lab.exportData={version:'2.0-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
+        lab.exportData={version:'2.1-beta',mode:'fixed-shot',simulationOnly:true,course:c.day,hole:c.hi+1,budget:count,totals:{...totals,tested:i+1},misses:model!=='ideal',humanModel:model,humanSkill:model==='human2'?lab.skill:null,closestShot:closest,bestRankedShot:best?.shot||null,status:i+1===count?'Search complete.':'Partial result'};
         if (i % 2 === 0) await sleep(0);
       }
     } catch(e) { result.textContent = 'Simulation unavailable: ' + (e && e.message ? e.message : e); }
@@ -897,7 +957,7 @@
     'input[type=checkbox]{width:20px;height:20px;accent-color:#ffcc00}input[type=number]{width:64px;font:inherit;padding:4px;border-radius:6px;border:0}' +
     '.small{font-size:11.5px;color:#b9c8be;line-height:1.4}.hum{border-top:1px solid #384a40;margin-top:12px;padding-top:6px}.hum summary{cursor:pointer;font-weight:600;color:#d5e2d9;padding:7px 0;min-height:34px}.advanced-body{padding:2px 0 0}.warm-row{flex-wrap:wrap;gap:5px}.warm-row input{max-width:62px}.warm-row button{min-height:32px;font-size:11px}.hum .small{margin:4px 0}' +
     '.tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:#3b463e}.tag.ok{background:#2f6b3a}.tag.off{background:#6b3a2f}' +
-    '.rec{margin:6px 0;padding:7px 8px;border-radius:9px;background:#24302a;font-size:12.5px;line-height:1.35;min-height:34px}' +
+    '[data-v=labSkillRow][hidden],[data-v=labHumanInfo][hidden],[data-a=labPreview][hidden],[data-v=labGesture][hidden],[data-v=labGestureNote][hidden]{display:none!important}.rec{margin:6px 0;padding:7px 8px;border-radius:9px;background:#24302a;font-size:12.5px;line-height:1.35;min-height:34px}' +
     '.st{margin-top:10px;font-size:11px;line-height:1.4;color:#b8c8bc;background:#0d1712;padding:8px 9px;border-radius:9px;overflow-wrap:anywhere;max-height:72px;overflow:auto}' +
     '.pill{display:none;background:rgba(15,25,21,.94);color:#f7f9f4;font-weight:700;border:1px solid #617467;border-radius:20px;padding:8px 12px;min-height:40px;box-shadow:0 4px 14px #0005}.pill small{font-weight:400;color:#b8c8bc;margin-left:5px}' +
     '.mini .card{display:none}.mini .pill{display:block}' +
@@ -909,14 +969,14 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}.lab-viewer[hidden]{display:none}.lab-viewer{position:fixed;inset:8px;z-index:10;background:#12251f;color:#edf5ee;border:1px solid #547061;border-radius:14px;padding:12px;display:flex;flex-direction:column;max-width:900px;margin:auto;box-shadow:0 0 0 100vmax #000a;font-size:13px}.lab-viewer-head{display:flex;align-items:center;justify-content:space-between;flex-shrink:0}.lab-viewer-body{overflow:auto;min-height:0;touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch} .lab-viewer canvas{width:100%;height:auto;display:block;border-radius:8px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}.map-controls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0}.map-controls button{min-width:38px}.map-controls input{max-width:110px;accent-color:#ffcc00}.lab-filters,.lab-downloads{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;align-items:center}.lab-filters select{max-width:100%;font:inherit}.lab-viewer pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px system-ui;background:#20372b;padding:8px;border-radius:8px}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v2.0 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
+    '<div class=hd data-drag><div class=brand><b>Swingle Bot</b><span>v2.1 beta</span></div><button data-a=min aria-label="Minimize panel">−</button><button data-a=close aria-label="Close bot">×</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button><button data-t=lab>Lab</button></div>' +
     '<div class=panel-body tabindex=0 aria-label="Scrollable Swingle settings">' +
     '<div class=pane data-p=auto><div class=mode-title>Automatic play</div><div class=small>Choose a shot or play the round.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play round</label></div>' +
     '<div class=pane data-p=assist><div class=mode-title>Swing assist</div><div class=small>Choose your club and aim first.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><div class=mode-title>Manual swing coach</div><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div data-v=caddieDetails hidden><div class=rec data-v=rec></div><button class=big data-a=setup>Set club &amp; aim</button><div class=small>Minimize the panel to use the on-screen coach.</div></div></div>' +
-    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row><input type=checkbox data-lab=misses> Practice misses (fixed shot)</label><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option><option value=15000>15,000</option><option value=50000>50,000</option><option value=100000>100,000</option></select></label><div class=small>Large searches may be slow on phones. You can stop a running search.</div><button class=big data-a=labSearch>Search / continue trajectories</button><button class=big data-a=labRoute>Test / continue two-shot strategy</button><button class=big data-a=labRefine>Refine remembered shots (Lab)</button><button class=big data-a=labConfidence>Confidence test (100 simulations)</button><div class=small>Refinement continues the last matching search. Confidence checks the best first shot with alternate simulated seeds; it does not replace the best result.</div><button class=big data-a=labResetHistory>Reset search history</button><div class=small>Each batch remembers prior candidates and results on this page. Reloading clears history. Separate course, position or mode starts a new history.</div><div class=small>Two-shot test splits the budget between first-shot landings and follow-up shots.</div><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div><button class=big data-a=labCopy disabled>Copy Results</button><button class=big data-a=labView disabled>Open Results Viewer</button><textarea data-v=labExport hidden readonly aria-label="Simulation report" style="width:100%;min-height:110px;font-size:12px"></textarea></div>' +
-    '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
+    '<div class=pane data-p=lab><div class=mode-title>Practice Lab</div><div class=small>Uses the current course, ball position, club and aim. Simulates only; no live shots or scores.</div><label class=row>Shot model <select data-lab=humanModel><option value=ideal>Ideal</option><option value=classic>Human Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=labSkillRow hidden>Skill <select data-lab=skill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced selected>Experienced</option><option value=expert>Expert</option></select></label><div class=small data-v=labHumanInfo hidden>Synthetic player with a consistent bias per test, correlated misses and difficulty-based variation. No live inputs.</div><label class=row>Power <input type=number min=4 max=112 step=1 data-lab=power value=80> %</label><label class=row>Shots <select data-lab=count><option value=10>10</option><option value=50>50</option><option value=100>100</option></select></label><button class=big data-a=labRun>Run fixed-shot test</button><button class=big data-a=labPreview hidden>Preview &amp; simulate one shot</button><canvas data-v=labGesture width=236 height=232 hidden aria-label="Simulated swing gesture" style="width:100%;height:auto;margin-top:6px;border-radius:8px"></canvas><div data-v=labGestureNote class=small hidden aria-live=polite></div><div class=mode-title style="margin-top:12px">Trajectory search</div><div class=small>Scan clubs, angles and power. Fixed shot seed, no practice misses. Stops if a simulated ace is found.</div><label class=row>Budget <select data-lab=searchBudget><option value=500>500</option><option value=2000 selected>2,000</option><option value=5000>5,000</option><option value=15000>15,000</option><option value=50000>50,000</option><option value=100000>100,000</option></select></label><div class=small>Large searches may be slow on phones. You can stop a running search.</div><button class=big data-a=labSearch>Search / continue trajectories</button><button class=big data-a=labRoute>Test / continue two-shot strategy</button><button class=big data-a=labRefine>Refine remembered shots (Lab)</button><button class=big data-a=labConfidence>Confidence test (100 simulations)</button><div class=small>Refinement continues the last matching search. Confidence checks the best first shot with alternate simulated seeds; it does not replace the best result.</div><button class=big data-a=labResetHistory>Reset search history</button><div class=small>Each batch remembers prior candidates and results on this page. Reloading clears history. Separate course, position or mode starts a new history.</div><div class=small>Two-shot test splits the budget between first-shot landings and follow-up shots.</div><button data-a=labStop hidden>Stop simulation</button><div class=rec data-v=labResult style="white-space:pre-line">Ready. Choose your club and aim in the game.</div><button class=big data-a=labCopy disabled>Copy Results</button><button class=big data-a=labView disabled>Open Results Viewer</button><textarea data-v=labExport hidden readonly aria-label="Simulation report" style="width:100%;min-height:110px;font-size:12px"></textarea></div>' +
+    '<details class=hum><summary>Advanced settings</summary><div class=advanced-body><label class=row><input type=checkbox data-k=human> Human mode (Classic) <span class=tag data-v=humtag></span></label><label class=row><input type=checkbox data-k=deep> Precision search (slower)</label><label class=row><input type=checkbox data-k=practiceErrors> Practice misses</label><div data-v=warmDetails hidden><div class="small">Past courses only.</div><div class="row small warm-row">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm aria-label="Warm-up shots"> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div><div class=small>Use automation only where allowed.</div></div></details>' +
     '<div class=st data-v=status>Ready</div></div></div>' +
     '<button class=pill data-a=max>Swingle <small data-v=pillMode>Menu</small></button></div>' +
     '<div class=lab-viewer data-v=labViewer hidden><div class=lab-viewer-head><b>Practice Lab Results</b><button data-a=labViewClose>Close ×</button></div><div class=lab-viewer-body><div class=lab-filters><label>Map <select data-v=mapBase><option value=course>Course map</option><option value=coordinates>Coordinates</option></select></label><label>Filter <select data-v=mapFilter><option value=all>All landings</option><option value=safe>No reported hazards</option><option value=tree>Tree-hit landings</option><option value=hazard>Water/OB landings</option><option value=collision>Collision samples</option><option value=routes>Route seed locations</option></select></label><label>Stage <select data-v=mapStage><option value=all>All</option><option value=1>First</option><option value=2>Second</option></select></label><label>View <select data-v=mapStyle><option value=heat>Heat map</option><option value=dots>Scatter</option></select></label></div><div class=map-controls><button data-a=mapMinus aria-label="Zoom out">−</button><b data-v=mapZoom>1.00×</b><button data-a=mapPlus aria-label="Zoom in">+</button><button data-a=mapFit>Fit hole</button><button data-a=mapReset>Fit all</button><label>Overlay <input type=range min=0 max=100 value=65 data-v=mapOpacity></label></div><div class=small>Pinch or use +/− to zoom. Drag on the map to move around. Swipe outside the map to scroll.</div><canvas width=760 height=620 data-v=mapCanvas></canvas><div class=small><span data-v=mapTerrainStatus></span> Course colors: light green = green, medium green = fairway, dark green = rough, tan = sand, blue = water, gray = OB. Dotted route lines connect settled positions, not flight paths. Heat colors: blue = fewer, red = more. Scatter: teal = landing, orange = tree, red = water/OB.</div><div class=lab-downloads><button data-a=labPNG>Download PNG</button><button data-a=labJSON>Download JSON</button><button data-a=labCSV>Download CSV</button></div><div data-v=downloadStatus class=small></div><pre data-v=mapStats></pre><b>Route comparison</b><pre data-v=routeStats></pre></div></div>' +
@@ -993,6 +1053,9 @@
     q('[data-v=rec]').textContent = !S.train ? 'Turn the overlay on and stand over the ball.' : fresh ? recText(tr.rec) : ST.mode === 'address' ? 'Reading the shot… ' + (tr.prog || '') : 'Waiting for your next shot';
     q('[data-a=setup]').disabled = busy || !S.train || !fresh || ST.mode !== 'address';
     q('[data-a=labRun]').disabled = busy || lab.running || ST.mode !== 'address';
+    const human2=lab.humanModel==='human2';
+    q('[data-v=labSkillRow]').hidden=!human2;q('[data-v=labHumanInfo]').hidden=!human2;
+    q('[data-a=labPreview]').hidden=!human2;q('[data-a=labPreview]').disabled=busy||lab.running||ST.mode!=='address';
     q('[data-a=labSearch]').disabled = busy || lab.running || ST.mode !== 'address';
     q('[data-a=labResetHistory]').disabled = lab.running;
     q('[data-a=labRefine]').disabled=busy||lab.running||ST.mode!=='address'||!lab.histories.size;
@@ -1008,6 +1071,7 @@
     if (b.dataset.t) { panelBody.scrollTop = 0; if (b.dataset.t !== 'lab') lab.epoch++; shotEpoch++; if (b.dataset.t !== 'train') { tr.sw = null; coach.classList.remove('on'); } S.tab = b.dataset.t; if (S.tab === 'train' || S.tab === 'lab') S.autoplay = false; save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'labRun') runLab();
+    else if (a === 'labPreview') runLab(true);
     else if (a === 'labSearch') runLabSearch();
     else if (a === 'labResetHistory') resetLabHistory();
     else if (a === 'labRefine') runLabSearch(lab.lastSearchMode,true);
@@ -1035,7 +1099,8 @@
     if(i.dataset?.v==='mapOpacity'){mapCamera.opacity=clamp(Number(i.value)/100,0,1);scheduleMap();return;}
     if(['mapFilter','mapStage','mapStyle','mapBase'].includes(i.dataset?.v)){updateLabViewer();return;}
     const lk = i.dataset && i.dataset.lab;
-    if (lk === 'misses') { lab.misses = i.checked; return; }
+    if (lk === 'humanModel') { if (['ideal','classic','human2'].includes(i.value)) lab.humanModel=i.value; q('[data-v=labGesture]').hidden=true;q('[data-v=labGestureNote]').hidden=true;paint();return; }
+    if (lk === 'skill') { if (Object.prototype.hasOwnProperty.call(LAB_HUMAN_SKILLS,i.value)) lab.skill=i.value; q('[data-v=labGesture]').hidden=true;q('[data-v=labGestureNote]').hidden=true;return; }
     if (lk === 'power') { if (i.value !== '') lab.power = clamp(Number(i.value) || 80, 4, 112); return; }
     if (lk === 'count') { lab.count = [10,50,100].includes(+i.value) ? +i.value : 10; return; }
     if (lk === 'searchBudget') { lab.searchBudget = normalizeLabBudget(i.value); return; }
