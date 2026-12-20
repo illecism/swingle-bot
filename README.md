@@ -6,7 +6,7 @@ A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bo
 
 ## Install on iPhone (Safari)
 
-1. Copy everything in [`dist/bookmarklet.txt`](dist/bookmarklet.txt). Open the file, tap **Raw**, then Select All and Copy. Or open `docs/index.html` and use its Copy button.
+1. Copy everything in [`dist/bookmarklet-loader.txt`](dist/bookmarklet-loader.txt) — the small loader (a few hundred characters; this repo is public, so it fetches the bot from jsDelivr on each tap). Open the file, tap **Raw**, then Select All and Copy. The full self-contained version is in [`dist/bookmarklet.txt`](dist/bookmarklet.txt) if the CDN is ever unavailable, or open `docs/index.html` and use its Copy button for that full version.
 2. In Safari, open any page. Tap **Share → Add Bookmark**, name the bookmark `Swingle Bot`, and save it.
 3. Open **Bookmarks → Edit**, tap `Swingle Bot`, clear the address, paste the code, and tap **Done**.
 4. Open playswingle.com and wait for it to load. Tap the address bar, type `Swingle Bot`, and tap the bookmark. The panel opens on the left. Tapping the bookmark again brings the panel back.
