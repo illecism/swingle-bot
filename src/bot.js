@@ -36,8 +36,10 @@
     get(k, d) { try { const v = localStorage.getItem('swb_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('swb_' + k, JSON.stringify(v)); } catch (e) {} },
   };
-  const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
+  const S = Object.assign({ tab: 'auto', autoplay: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
+  if(!['classic','human2'].includes(S.humanStyle))S.humanStyle='classic';
+  if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
 
   /* ---------- game state helpers ---------- */
@@ -49,6 +51,8 @@
   /* past course = round day is before today. Only then can Human mode switch on. */
   const isPast = () => { try { const R = T.round(); return !!(R && R.day && R.day < hl.dayKey()); } catch (e) { return false; } };
   const humanOn = () => S.human && isPast();
+  const human2Selected=()=>!!S.human&&S.humanStyle==='human2';
+  const human2On = () => human2Selected()&&isPast();
   const backLen = putt => clamp(innerHeight * 0.3, 95, 230) * (putt ? 0.75 : 1);
   const quant = (ci, p) => { const L = backLen(CL[ci].putter); return clamp(Math.round(clamp(p, 0.035, 1.12) * L), Math.ceil(0.031 * L), Math.floor(1.12 * L)) / L; };
 
@@ -92,7 +96,7 @@
     const dy = Math.max(1, Math.round(clamp(p, 0.02, 1.12) * L));
     const tb = sty.tb, td = sty.tb / sty.ratio;
     const P = [{ x: x0, y: y0, t: T0 }, { x: x0, y: y0 + 11, t: T0 + 16 }];
-    if (dy <= 11) P.push({ x: x0, y: y0 + dy, t: T0 + tb });
+    if (dy <= 11) { P[1].y=y0+dy; P.push({ x: x0, y: y0 + dy, t: T0 + tb }); }
     else for (let i = 1; i <= 6; i++) { const f = i / 6; P.push({ x: x0, y: i === 6 ? y0 + dy : Math.round(y0 + 11 + (dy - 11) * (1 - (1 - f) * (1 - f))), t: i === 6 ? T0 + tb : T0 + 16 + (tb - 16) * f }); }
     const iTop = P.length - 1, top = P[iTop];
     const need = Math.max(30, top.y - y0), path = [];
@@ -174,6 +178,7 @@
     const run = async (jobs, label) => {
       let t = performance.now();
       for (let i = 0; i < jobs.length; i++) {
+        if(o.cancel&&o.cancel())throw new Error('Shot cancelled');
         ev(jobs[i][0], jobs[i][1], jobs[i][2]);
         if (performance.now() - t > 35) { prog && prog(label + ' ' + Math.round(100 * i / jobs.length) + '%'); await sleep(0); t = performance.now(); }
       }
@@ -225,8 +230,82 @@
   }
   const withErr = (sty, err, putt) => ({ tb: sty.tb, ratio: clamp(sty.ratio * err.ratio, 0.8, 9), start: sty.start + err.start * (putt ? 0.4 : 1), bend: putt ? 0 : sty.bend + err.bend });
 
+  /* Human 2.0 is practice-only, opt-in and explicitly triggered by the player. */
+  const PRACTICE_HUMAN_SKILLS={beginner:1.8,casual:1.2,experienced:.7,expert:.38};
+  function practiceHumanProfile(skill, random=gauss) {
+    const scale=PRACTICE_HUMAN_SKILLS[skill]??.7;
+    return {scale,powerBias:clamp(random(),-2,2)*.018*scale,aimBias:clamp(random(),-2,2)*.008*scale,tempoBias:clamp(random(),-2,2)*.045*scale};
+  }
+  function practiceHumanShot(c,input,profile,index,random=gauss) {
+    const putt=!!CL[input.ci].putter,difficulty=c.lie==='sand'?1.5:c.lie==='rough'?1.25:1;
+    const scale=profile.scale*difficulty*(1+Math.max(0,input.power-.85)*1.3),adaptation=1/Math.sqrt(1+index/15);
+    const noise=()=>clamp(random(),-4,4), shared=noise();
+    const powerError=profile.powerBias*adaptation+scale*(.023*shared+.018*noise());
+    const aimError=profile.aimBias*adaptation+scale*(.006*shared+.008*noise());
+    const tempo=profile.tempoBias*adaptation+scale*(.04*shared+.06*noise());
+    return {aim:input.aim+aimError,p:quant(input.ci,input.power*(1+powerError)),
+      sty:{tb:clamp((putt?400:640)*(1+scale*(.08*shared+.06*noise())),270,1250),
+      ratio:clamp((putt?2:3.2)*Math.exp(tempo),.8,8),start:scale*(1.8*shared+1.3*noise()),bend:putt?0:scale*(3*shared+2.5*noise())}};
+  }
+  let practiceSession=null;
+  function practiceProfile(c,skill) {
+    const round=T.round&&T.round();
+    if(!practiceSession||practiceSession.day!==c.day||practiceSession.round!==round||practiceSession.skill!==skill)
+      practiceSession={day:c.day,round,skill,profile:practiceHumanProfile(skill),count:0};
+    return practiceSession;
+  }
+  const easeMotion=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  // The practice aim moves over real frames, rather than jumping to the target.
+  const nextMotionFrame=()=>new Promise(resolve=>{
+    let timer,frame;const done=()=>{clearTimeout(timer);cancelAnimationFrame(frame);resolve(performance.now());};
+    frame=requestAnimationFrame(done);timer=setTimeout(done,80);
+  });
+  async function practiceAimTo(target,valid) {
+    if(!valid()||ST.mode!=='address')throw new Error('Practice aim cancelled');
+    const start=ST.aim,delta=Math.atan2(Math.sin(target-start),Math.cos(target-start));
+    const duration=450,t0=performance.now();
+    for(;;){
+      const now=await nextMotionFrame();
+      if(!valid()||ST.mode!=='address')throw new Error('Practice aim cancelled');
+      const f=clamp((now-t0)/duration,0,1);
+      ST.aim=start+delta*easeMotion(f);ST.previewDirty=true;
+      if(f===1)break;
+    }
+    return ST.aim;
+  }
+  // Real-time practice gesture using the existing ordinary input path.
+  // Do not override the game's clock, trust flags, or scoring rules.
+  function practiceSwipePoint(sw,elapsed) {
+    const pts=sw.P,t=pts[0].t+Math.max(0,elapsed),end=pts[pts.length-1];
+    if(t>=end.t)return {x:end.x,y:end.y,done:true};
+    let i=1;while(i<pts.length-1&&pts[i].t<t)i++;
+    const a=pts[i-1],b=pts[i],f=clamp((t-a.t)/Math.max(1,b.t-a.t),0,1);
+    return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f,done:false};
+  }
+  async function practiceSwipe(sw,valid) {
+    if(!valid()||ST.mode!=='address')throw new Error('Practice swing cancelled');
+    const start=sw.P[0],id=7;let point=start,pressed=false,lastFrame=performance.now();
+    const t0=lastFrame;
+    try {
+      ptr('pointerdown',id,start.x,start.y);pressed=true;
+      for(;;){
+        const now=await nextMotionFrame();
+        if(['swing','flight','settle','done'].includes(ST.mode))break;
+        if(!valid()||!['address','swipe'].includes(ST.mode)||now-lastFrame>180)throw new Error('Practice swing interrupted');
+        lastFrame=now;point=practiceSwipePoint(sw,now-t0);
+        ptr('pointermove',id,point.x,point.y);
+        if(point.done||['swing','flight','settle','done'].includes(ST.mode))break;
+      }
+      if(!['swing','flight','settle','done'].includes(ST.mode)&&(!valid()||!['address','swipe'].includes(ST.mode)))throw new Error('Practice swing cancelled');
+      ptr('pointerup',id,point.x,point.y);pressed=false;
+      if(!['swing','flight','settle','done'].includes(ST.mode))throw new Error('Practice swing was not accepted; use manual swing');
+    } finally {
+      if(pressed)ptr('pointercancel',id,point.x,point.y);
+    }
+  }
+
   /* ---------- take a shot ---------- */
-  let busy = false;
+  let busy = false,shotEpoch=0;
   const skipTut = async () => { const tut = T.tut && T.tut(); if (tut && tut.step) { const b = $('tSkip'); if (b) b.click(); await sleep(200); } };
   const ready = async () => {
     if (ST.mode === 'intro') { introTap(); await sleep(200); }
@@ -234,33 +313,46 @@
     if (ST.mode !== 'address') { status('Wait until you are standing over the ball'); return false; }
     return true;
   };
-  async function shoot(mode) {
-    if (busy) return;
-    busy = true; paint();
+  async function shoot(mode,fromAuto=false) {
+    if(busy||(fromAuto&&human2Selected()))return;
+    if(human2Selected()&&!isPast()){status('Human 2.0 is available on past practice courses only.');return;}
+    const epoch=++shotEpoch;busy = true; paint();
     try {
       if (!(await ready())) return;
-      const c = ctx(), hum = humanOn(), hd = hum ? drawHuman(warmE()) : null;
+      const c=ctx(),hum=humanOn(),h2=human2On(),hd=hum&&!h2?drawHuman(warmE()):null;
+      const initialRound=T.round&&T.round(),vw=innerWidth,vh=innerHeight,logCount=ST.log?ST.log.length:0;
+      const valid=()=>epoch===shotEpoch&&!document.hidden&&host.style.display!=='none'&&T.hole()===c.H&&(!T.round||T.round()===initialRound)&&ST.ball.x===c.x&&ST.ball.z===c.z&&(ST.log?ST.log.length:0)===logCount&&innerWidth===vw&&innerHeight===vh&&(!h2||human2On());
+      if(!valid())throw new Error('Shot cancelled');
       const styFn = hd ? (ci => (CL[ci].putter ? hd.putt : hd.full)) : null;
       let best;
-      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn }, status);
-      else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn }, status);
+      if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
+      else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else { const p = quant(ST.club, S.pow / 100); best = { ci: ST.club, aim: ST.aim, p }; }
-      if (ST.mode !== 'address' || ST.ball.x !== c.x || ST.ball.z !== c.z) throw new Error('the ball moved while thinking');
-      if (mode === 'auto') { if (!setClub(best.ci)) throw new Error("couldn't switch club"); aimTo(best.aim); }
+      if(!valid()||ST.mode!=='address')throw new Error('Shot cancelled: state changed');
+      if(mode==='auto'){if(!setClub(best.ci))throw new Error("couldn't switch club");if(!h2)aimTo(best.aim);}
       if (ST.club !== best.ci) throw new Error('club changed');
       let p = best.p, sty = styFn ? styFn(best.ci) : pureStyle(best.ci);
       if (hd) { ST.aim += hd.err.aim; ST.previewDirty = true; p = quant(best.ci, p * hd.err.p); sty = withErr(sty, hd.err, CL[best.ci].putter); }
+      let session=null;
+      if(h2){
+        session=practiceProfile(c,S.humanSkill);
+        const sample=practiceHumanShot(c,{ci:best.ci,aim:best.aim,power:best.p},session.profile,session.count);
+        p=sample.p;sty=sample.sty;
+        status('Human 2.0 · Setting aim…');
+        await practiceAimTo(sample.aim,()=>valid()&&ST.club===best.ci);
+      }
       const sw = buildSwipe(best.ci, p, sty), so = swipeOpt(sw, best.ci, c.lie);
       const pred = so.mishap ? null : simShot(c, best.ci, ST.aim, so.power, so.opt);
       const pinA = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z), da = (ST.aim - pinA) * 57.3;
       const line = (CL[best.ci].putter ? 'PUT' : CL[best.ci].s) + ' · ' + (so.power * 100).toFixed(1) + '% · aim ' + Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'R' : 'L');
       status(line + (pred ? ' → ' + fmt(c.H, pred) : ''));
       last = { n: c.n, pred, hole: c.hi };
+      const expectedAim=ST.aim;
       await sleep(mode === 'auto' ? 350 : 60);
       await skipTut();
-      if (ST.mode !== 'address') throw new Error('not ready to swing');
-      doSwipe(sw);
-      if (hum) store.set('hum_n', warmN() + 1);
+      if(!valid()||ST.mode!=='address'||ST.club!==best.ci||ST.aim!==expectedAim)throw new Error('Shot cancelled: state changed');
+      if(h2){status('Human 2.0 · Swinging…');await practiceSwipe(sw,()=>valid()&&ST.club===best.ci);session.count++;}
+      else {doSwipe(sw);if(hum)store.set('hum_n',warmN()+1);}
     } catch (e) { status('⚠ ' + (e && e.message ? e.message : e)); }
     finally { busy = false; paint(); }
   }
@@ -270,6 +362,7 @@
   const tr = { sw: null, last: null, target: null, tKey: '', calc: false, t: 0 };
   const gl = $('gl');
   gl.addEventListener('pointerdown', e => {
+    if(e.isTrusted&&busy&&human2Selected())shotEpoch++;
     if (!S.train || e.pointerId === 7 || e.pointerId === 8 || e.pointerId === 9 || ST.mode !== 'address') return;
     const t = performance.now();
     tr.sw = { id: e.pointerId, x0: e.clientX, y0: e.clientY, maxY: e.clientY, prevT: t, tb0: t, tTop: t, phase: 'pending', putt: ST.club === PT };
@@ -326,7 +419,7 @@
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<style>' +
     '*{box-sizing:border-box;font-family:-apple-system,system-ui,sans-serif}' +
-    '.card{width:232px;background:rgba(18,24,20,.92);color:#f2f5ef;border-radius:14px;padding:9px;box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:12.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}' +
+    '.card{width:min(248px,calc(100vw - 16px));max-height:calc(100vh - 20px);overflow:auto;overscroll-behavior:contain;background:rgba(18,24,20,.92);color:#f2f5ef;border-radius:14px;padding:9px;box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:12.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}' +
     '.hd{display:flex;align-items:center;gap:6px;margin-bottom:8px;touch-action:none;cursor:move}.hd b{flex:1;font-size:14px}' +
     'button{font:inherit;color:inherit;background:#2d3a31;border:0;border-radius:9px;padding:6px 9px;min-height:32px}' +
     'button:active{filter:brightness(1.3)}.big{width:100%;background:#ffcc00;color:#1b1b1b;font-weight:700;font-size:14px;min-height:40px;margin-top:6px}.big[disabled]{opacity:.5}' +
@@ -334,7 +427,7 @@
     '.pane{display:none}.pane.on{display:block}.row{display:flex;align-items:center;gap:8px;margin:6px 0}.row input[type=range]{flex:1}' +
     'input[type=checkbox]{width:20px;height:20px;accent-color:#ffcc00}input[type=number]{width:64px;font:inherit;padding:4px;border-radius:6px;border:0}' +
     '.small{font-size:11.5px;opacity:.75;line-height:1.35}.hum{border-top:1px solid rgba(255,255,255,.12);margin-top:8px;padding-top:4px}' +
-    '.tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:#3b463e}.tag.ok{background:#2f6b3a}.tag.off{background:#6b3a2f}' +
+    '[data-v=humanStyleRow][hidden],[data-v=humanSkillRow][hidden],[data-v=classicWarm][hidden],[data-v=human2Note][hidden]{display:none!important}.row select{max-width:130px;font:inherit;padding:4px;border-radius:5px}.tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:#3b463e}.tag.ok{background:#2f6b3a}.tag.off{background:#6b3a2f}' +
     '.rec{margin:6px 0;padding:7px 8px;border-radius:9px;background:#24302a;font-size:12.5px;line-height:1.35;min-height:34px}' +
     '.st{margin-top:8px;font-size:12px;line-height:1.35;min-height:32px;color:#d9e8d2}' +
     '.pill{display:none;background:rgba(18,24,20,.92);color:#ffcc00;font-weight:700;border-radius:20px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.4)}' +
@@ -344,12 +437,12 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 2.2</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><div class="row small">Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div></div>' +
+    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Past practice courses only. Tap Play shot or Swing; auto-play is unavailable while Human 2.0 is selected.</div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
     '<div class=coach data-v=coach></div>';
@@ -357,7 +450,7 @@
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
   const wrap = q('.wrap'), coach = q('[data-v=coach]');
   for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'keydown', 'keyup', 'click', 'wheel']) host.addEventListener(t, e => e.stopPropagation());
-  const place = () => { const r = host.getBoundingClientRect(); const x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y; host.style.left = clamp(x, 4, Math.max(4, innerWidth - Math.max(60, r.width) - 4)) + 'px'; host.style.top = clamp(y, 4, Math.max(4, innerHeight - 60)) + 'px'; };
+  const place = () => { const r = host.getBoundingClientRect(); const x = S.x == null ? 8 : S.x, y = S.y == null ? 118 : S.y; host.style.left = clamp(x, 4, Math.max(4, innerWidth - Math.max(60, r.width) - 4)) + 'px';host.style.top=clamp(y,4,Math.max(4,innerHeight-Math.max(60,r.height)-4))+'px'; };
   function status(t) { q('[data-v=status]').textContent = t; }
   function paint() {
     wrap.classList.toggle('mini', !!S.min);
@@ -367,7 +460,11 @@
     q('[data-v=pow]').textContent = (+S.pow).toFixed(1) + '%';
     q('[data-k=pow]').disabled = !!S.autopow;
     qa('.big').forEach(b => { b.disabled = busy; });
-    const past = isPast(), tag = q('[data-v=humtag]');
+    const past = isPast(), tag = q('[data-v=humtag]'), h2=S.humanStyle==='human2';
+    q('[data-v=humanStyleRow]').hidden=!S.human;q('[data-v=humanSkillRow]').hidden=!S.human||!h2;
+    q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;
+    q('[data-k=autoplay]').disabled=human2Selected();
+    if(human2Selected()&&S.autoplay){S.autoplay=false;q('[data-k=autoplay]').checked=false;}
     tag.textContent = !S.human ? 'past courses only' : past ? 'on' : "off on today's course";
     tag.className = 'tag' + (S.human ? (past ? ' ok' : ' off') : '');
     const N = +S.warm || 0, n = warmN();
@@ -378,19 +475,23 @@
   }
   root.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.t) { S.tab = b.dataset.t; save(); paint(); return; }
+    if (b.dataset.t) { shotEpoch++; S.tab = b.dataset.t; save(); paint(); return; }
     const a = b.dataset.a;
     if (a === 'play') shoot('auto');
     else if (a === 'swing') shoot('assist');
     else if (a === 'setup') setupForMe();
     else if (a === 'min') { S.min = true; save(); paint(); }
     else if (a === 'max') { S.min = false; save(); paint(); place(); }
-    else if (a === 'close') { S.autoplay = false; S.train = false; host.style.display = 'none'; }
+    else if (a === 'close') { shotEpoch++; S.autoplay = false; S.train = false; host.style.display = 'none'; }
     else if (a === 'reset') { store.set('hum_n', 0); paint(); }
   });
   root.addEventListener('input', e => {
     const i = e.target, k = i.dataset && i.dataset.k; if (!k) return;
-    S[k] = i.type === 'checkbox' ? i.checked : +i.value;
+    shotEpoch++;
+    if(k==='humanStyle'){if(!['classic','human2'].includes(i.value))return;S[k]=i.value;}
+    else if(k==='humanSkill'){if(!Object.prototype.hasOwnProperty.call(PRACTICE_HUMAN_SKILLS,i.value))return;S[k]=i.value;}
+    else S[k] = i.type === 'checkbox' ? i.checked : +i.value;
+    if(human2Selected())S.autoplay=false;
     if (k === 'autoplay' && S.autoplay) S.tab = 'auto';
     save(); paint();
   });
@@ -410,10 +511,10 @@
       last.done = true; const L = ST.log[last.n], H = T.hole();
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
     }
-    if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
+    if (!S.autoplay || human2Selected() || busy || host.style.display === 'none') { apSince = 0; return; }
     if (T.tut && T.tut().step) { const b = $('tSkip'); if (b) b.click(); return; }
     if (ST.mode === 'intro') { introTap(); return; }
-    if (ST.mode === 'address') { if (!apSince) apSince = performance.now(); else if (performance.now() - apSince > 700) { apSince = 0; shoot('auto'); } return; }
+    if (ST.mode === 'address') { if (!apSince) apSince = performance.now(); else if (performance.now() - apSince > 700) { apSince = 0; shoot('auto',true); } return; }
     apSince = 0;
     const nb = $('nextBtn'); if (ST.mode === 'done' && nb && nb.offsetParent) nb.click();
   }, 250);
@@ -446,3 +547,4 @@
   paint(); place();
   status('Ready · ' + (isPast() ? 'past course' : "today's course"));
 })();
+
