@@ -260,7 +260,7 @@
     beginner:{normal:240,hard:500,clubs:2,span:.11,refine:.18,hazard:.65,tree:.04,look:0,confidence:0,ms:3500},
     casual:{normal:650,hard:1500,clubs:4,span:.28,refine:.28,hazard:1.3,tree:.15,look:0,confidence:0,ms:5000},
     experienced:{normal:1600,hard:5000,clubs:6,span:.65,refine:.40,hazard:2.5,tree:.32,look:12,confidence:25,ms:8500},
-    expert:{normal:3000,hard:15000,clubs:Infinity,span:1.25,refine:.52,hazard:3.5,tree:.5,look:24,confidence:100,ms:12000}
+    expert:{normal:3000,hard:15000,clubs:Infinity,span:1.25,refine:.52,hazard:3.5,tree:.5,look:24,confidence:100,ms:26000}
   };
   function p21Halton(n,base){let f=1,v=0;while(n>0){f/=base;v+=f*(n%base);n=Math.floor(n/base);}return v;}
   const p21Hazard=o=>o.res==='water'||o.res==='ob';
