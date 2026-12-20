@@ -25,6 +25,8 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 
 Scores from Auto, Assist and Caddie on today's course count on the daily leaderboard. Past courses are practice only.
 
+On the null branch the panel is transparent, and a floating **▶ Play shot** button sits on the left of the screen (lower-left, above the club bar) so a shot can be played without opening the panel — it stays visible when the panel is shrunk with – as well as when it's open. It does exactly what the panel's Play shot button does, including Human mode settings.
+
 ## Main versus beta
 
 Main has Auto, Assist and Caddie, with a Human mode toggle and Classic / Human 2.0 selector. In Human 2.0, choose Beginner, Casual, Experienced or Expert. The model profile resets with a new round or skill. The bias schedule is synthetic, not feedback-based learning or calibrated from recorded players. Aim is interpolated over frames and the practice swipe is sent over elapsed real time rather than using the existing instantaneous fake-clock path. The idealized physics prediction may differ from the actual timed swipe. Closing the panel, switching settings or tabs, changing the course/ball, hiding the page, resizing or an interrupted motion cancels before further shooting where possible; an already-launched shot cannot be undone. An unsupported gesture reports an error instead of retrying with another swing. Main's original restriction against Human mode on the daily course is **removed on this branch**: Human Classic and Human 2.0 (skill levels and animated aim/swing included) are enabled on the daily course as well as past courses.

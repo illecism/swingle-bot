@@ -418,20 +418,21 @@
   const root = host.attachShadow({ mode: 'open' });
   root.innerHTML = '<style>' +
     '*{box-sizing:border-box;font-family:-apple-system,system-ui,sans-serif}' +
-    '.card{width:min(248px,calc(100vw - 16px));max-height:calc(100vh - 20px);overflow:auto;overscroll-behavior:contain;background:rgba(18,24,20,.92);color:#f2f5ef;border-radius:14px;padding:9px;box-shadow:0 6px 24px rgba(0,0,0,.4);font-size:12.5px;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}' +
+    '.card{width:min(248px,calc(100vw - 16px));max-height:calc(100vh - 20px);overflow:auto;overscroll-behavior:contain;background:rgba(18,24,20,.38);color:#f2f5ef;border-radius:14px;padding:9px;box-shadow:0 6px 24px rgba(0,0,0,.25);font-size:12.5px;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}' +
     '.hd{display:flex;align-items:center;gap:6px;margin-bottom:8px;touch-action:none;cursor:move}.hd b{flex:1;font-size:14px}' +
-    'button{font:inherit;color:inherit;background:#2d3a31;border:0;border-radius:9px;padding:6px 9px;min-height:32px}' +
-    'button:active{filter:brightness(1.3)}.big{width:100%;background:#ffcc00;color:#1b1b1b;font-weight:700;font-size:14px;min-height:40px;margin-top:6px}.big[disabled]{opacity:.5}' +
-    '.tabs{display:flex;gap:4px;margin-bottom:8px}.tabs button{flex:1;padding:6px 0}.tabs button.on{background:#ffcc00;color:#1b1b1b;font-weight:700}' +
+    'button{font:inherit;color:inherit;background:rgba(45,58,49,.55);border:0;border-radius:9px;padding:6px 9px;min-height:32px}' +
+    'button:active{filter:brightness(1.3)}.big{width:100%;background:rgba(255,204,0,.88);color:#1b1b1b;font-weight:700;font-size:14px;min-height:40px;margin-top:6px}.big[disabled]{opacity:.5}' +
+    '.tabs{display:flex;gap:4px;margin-bottom:8px}.tabs button{flex:1;padding:6px 0}.tabs button.on{background:rgba(255,204,0,.88);color:#1b1b1b;font-weight:700}' +
     '.pane{display:none}.pane.on{display:block}.row{display:flex;align-items:center;gap:8px;margin:6px 0}.row input[type=range]{flex:1}' +
     'input[type=checkbox]{width:20px;height:20px;accent-color:#ffcc00}input[type=number]{width:64px;font:inherit;padding:4px;border-radius:6px;border:0}' +
     '.small{font-size:11.5px;opacity:.75;line-height:1.35}.hum{border-top:1px solid rgba(255,255,255,.12);margin-top:8px;padding-top:4px}' +
-    '[data-v=humanStyleRow][hidden],[data-v=humanSkillRow][hidden],[data-v=classicWarm][hidden],[data-v=human2Note][hidden]{display:none!important}.row select{max-width:130px;font:inherit;padding:4px;border-radius:5px}.tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:#3b463e}.tag.ok{background:#2f6b3a}.tag.off{background:#6b3a2f}' +
-    '.rec{margin:6px 0;padding:7px 8px;border-radius:9px;background:#24302a;font-size:12.5px;line-height:1.35;min-height:34px}' +
+    '[data-v=humanStyleRow][hidden],[data-v=humanSkillRow][hidden],[data-v=classicWarm][hidden],[data-v=human2Note][hidden]{display:none!important}.row select{max-width:130px;font:inherit;padding:4px;border-radius:5px}.tag{font-size:10.5px;padding:2px 6px;border-radius:6px;background:rgba(59,70,62,.55)}.tag.ok{background:rgba(47,107,58,.55)}.tag.off{background:rgba(107,58,47,.55)}' +
+    '.rec{margin:6px 0;padding:7px 8px;border-radius:9px;background:rgba(36,48,42,.45);font-size:12.5px;line-height:1.35;min-height:34px}' +
     '.st{margin-top:8px;font-size:12px;line-height:1.35;min-height:32px;color:#d9e8d2}' +
-    '.pill{display:none;background:rgba(18,24,20,.92);color:#ffcc00;font-weight:700;border-radius:20px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.4)}' +
+    '.pill{display:none;background:rgba(18,24,20,.38);color:#ffcc00;font-weight:700;border-radius:20px;padding:8px 14px;box-shadow:0 4px 14px rgba(0,0,0,.25)}' +
+    '.qp{position:fixed;left:10px;bottom:calc(env(safe-area-inset-bottom) + 110px);z-index:2147483001;background:rgba(255,204,0,.85);color:#1b1b1b;font-weight:700;font-size:15px;border:0;border-radius:24px;padding:13px 18px;min-height:48px;box-shadow:0 4px 14px rgba(0,0,0,.35)}.qp[disabled]{opacity:.5}.qp:active{filter:brightness(1.15)}' +
     '.mini .card{display:none}.mini .pill{display:block}' +
-    '.coach{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 150px);width:min(330px,92vw);background:rgba(0,0,0,.62);color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;pointer-events:none;display:none}' +
+    '.coach{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 150px);width:min(330px,92vw);background:rgba(0,0,0,.35);color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;pointer-events:none;display:none}' +
     '.coach.on{display:block}.bar{position:relative;height:10px;background:rgba(255,255,255,.18);border-radius:5px;margin:6px 0}.bar i{position:absolute;left:0;top:0;bottom:0;background:#ffcc00;border-radius:5px}.bar u{position:absolute;top:-4px;bottom:-4px;width:3px;background:#4ee07a;border-radius:2px}' +
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
@@ -444,7 +445,8 @@
     '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round in Human 2.0.</div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
-    '<div class=coach data-v=coach></div>';
+    '<div class=coach data-v=coach></div>' +
+    '<button class=qp data-a=qp>▶ Play shot</button>';
   document.body.appendChild(host);
   const q = s => root.querySelector(s), qa = s => [...root.querySelectorAll(s)];
   const wrap = q('.wrap'), coach = q('[data-v=coach]');
@@ -459,6 +461,7 @@
     q('[data-v=pow]').textContent = (+S.pow).toFixed(1) + '%';
     q('[data-k=pow]').disabled = !!S.autopow;
     qa('.big').forEach(b => { b.disabled = busy; });
+    q('[data-a=qp]').disabled = busy;
     const tag = q('[data-v=humtag]'), h2=S.humanStyle==='human2';
     q('[data-v=humanStyleRow]').hidden=!S.human;q('[data-v=humanSkillRow]').hidden=!S.human||!h2;
     q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;
@@ -475,7 +478,7 @@
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.t) { shotEpoch++; S.tab = b.dataset.t; save(); paint(); return; }
     const a = b.dataset.a;
-    if (a === 'play') shoot('auto');
+    if (a === 'play' || a === 'qp') shoot('auto');
     else if (a === 'swing') shoot('assist');
     else if (a === 'setup') setupForMe();
     else if (a === 'min') { S.min = true; save(); paint(); }
