@@ -1,6 +1,6 @@
-# Swingle Bot — v2.0 Beta
+# Swingle Bot — v2.1 Beta
 
-Simulation-only continuation and terrain visualization update. v1.4 Stable and v1.8 Beta remain unchanged. Live shot execution is unchanged. Beta settings use their own namespace.
+Simulation-only Human 2.0 model and gesture preview, building on v2.0 terrain visualization and continuation. v2.0 Beta remains unchanged. v1.4 Stable and v1.8 Beta remain unchanged. Live shot execution is unchanged. Beta settings use their own namespace.
 
 ## Practice Lab
 
@@ -22,6 +22,14 @@ Pinch or use +/− to zoom (1–12×), drag to pan, Fit hole to frame the start 
 
 After a search, Refine remembered shots (Lab) adds the selected budget to the last matching search mode and concentrates candidate generation around remembered leaders while retaining exploration. It uses the same deduplication history and cumulative results. Confidence test runs 100 alternate simulated RNG seeds at unchanged best-first-shot modeled inputs; those trials are separate from the search and do not replace the best shot. It is a sensitivity diagnostic, not a measured real-world probability or human swing accuracy estimate. Both features are simulation-only and do not apply a shot to live play. History remains in memory only; reload clears it. Eleven mocked and static checks passed, including two consecutive 2,000-shot batches with no repeat launches, confidence trial accounting, context guard and stable/live path preservation. Actual Safari and Chrome for iOS compatibility have not been tested.
 
+## Human simulation and smooth gesture preview (v2.1)
+
+In Lab, select Shot model: Ideal, Human Classic (the previous fixed-shot practice-misses model), or Human 2.0. Human 2.0 offers Beginner, Casual, Experienced and Expert modeled skill levels, correlated power/aim/tempo variation, per-test player tendencies, lie-based difficulty and declining synthetic bias over repeated trials. Parameters are illustrative, not calibrated from recorded humans; the bias schedule is not feedback-based learning. A new model profile is sampled for each test.
+
+Choose Preview & simulate one shot to watch a Lab-only animated aim adjustment, pull toward the target power, and release before a single physics trial. The animation is an illustrative preview of the sample's aim, pull distance and timing, not an exact rendering of live gestures. It uses the identical sampled inputs for the simulated trial. Fixed-shot batches remain fast and do not animate every shot. Stop, switching tabs, closing the panel, changing hole or ball position, or resizing cancels the preview before simulation. Search, confidence and refinement remain independent. The existing live Human Mode is explicitly labeled Classic and its shot execution is unchanged. The preview does not move the actual game aim, dispatch synthetic input, or submit results. The v2.1 settings namespace reads previous preferences as fallback and writes separately.
+
+Validation: 20 mock/static checks passed, including JavaScript parse, unchanged live shot functions, skill/difficulty variation, animation phases and smooth endpoints, preview cancellation, sample reuse, and fixed-shot mode accounting. Actual phone/browser rendering and game-physics compatibility remain unverified.
+
 ## Exports
 
 - Copy Results: summary and detailed best/closest shot and route records, plus aggregate analytics; button says Copied boss! on successful clipboard copy.
@@ -40,5 +48,5 @@ v1.9 JavaScript parsing and 14 new mock checks passed, including consecutive 2,0
 Refresh Safari before switching builds. Pinned loader:
 
 ```javascript
-javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@5b4874c90cd7608a148fa6f70c5fb60d84df9651/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v2.0%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
+javascript:(function()%7Bvar%20s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@62d93af555323b5e2cab13d86cdb02742f8ce35e/src/bot.js';s.onerror=function()%7Balert('Swingle%20Bot%20v2.1%20Beta%20could%20not%20load.')%7D;document.head.appendChild(s)%7D)()
 ```
