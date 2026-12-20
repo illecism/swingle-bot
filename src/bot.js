@@ -162,6 +162,33 @@
   }
   const introTap = () => { ptr('pointerdown', 9, 40, 40); ptr('pointerup', 9, 40, 40); };
 
+  /* ---------- shot book: remember searches across rounds (null branch) ----------
+     Playing the same course again lands on near-identical contexts — every tee
+     shot, and approach/putt spots within a metre or so, with the same pin and
+     similar wind. The book banks the best candidate found per context in
+     localStorage. A repeat visit re-checks the banked shot first: a banked ace
+     is replayed instantly, a mature entry skips the broad search and spends
+     the budget refining around the known shot, and every visit banks its sims
+     back — so repeat rounds get faster and the stored shot keeps improving. */
+  const BOOK_MAX = 400;
+  const bookKey = c => {
+    const w = c.W && typeof c.W === 'object' ? Object.keys(c.W).sort().map(k => c.W[k]).filter(Number.isFinite).map(v => Math.round(v * 2) / 2) : [];
+    return [c.day, c.hi, Math.round(c.x), Math.round(c.z), c.lie, Math.round(c.H.pin.x), Math.round(c.H.pin.z), ...w].join('|');
+  };
+  const bookLookup = c => { const e = store.get('book', {})[bookKey(c)]; return e && Number.isFinite(e.aim) && Number.isFinite(e.p) ? e : null; };
+  function bookSave(c, row, tested) {
+    if (!row || !Number.isFinite(row.cost)) return null;
+    const b = store.get('book', {}), k = bookKey(c), old = b[k];
+    let e;
+    if (old && old.cost <= row.cost) { e = old; e.plays = (e.plays || 1) + 1; e.tested = (e.tested || 0) + tested; }
+    else e = { ci: row.ci, aim: row.aim, p: row.p, cost: row.cost, plays: ((old && old.plays) || 0) + 1, tested: ((old && old.tested) || 0) + tested };
+    b[k] = e;
+    const keys = Object.keys(b);
+    if (keys.length > BOOK_MAX) { keys.sort((x, y) => (b[x].plays || 0) - (b[y].plays || 0)); for (let i = 0; i < keys.length - BOOK_MAX; i++) delete b[keys[i]]; }
+    store.set('book', b);
+    return e;
+  }
+
   /* ---------- planner: search club / aim / power with the real physics ---------- */
   async function plan(c, o, prog) {
     const H = c.H, pinA = Math.atan2(H.pin.x - c.x, H.pin.z - c.z), dPin = sim.distPinAt(H, c.x, c.z);
@@ -188,6 +215,14 @@
         if (performance.now() - t > 35) { prog && prog(label + ' ' + Math.round(100 * i / jobs.length) + '%'); await sleep(0); t = performance.now(); }
       }
     };
+    const bk = o.full ? bookLookup(c) : null;
+    let bkRow = null, bkMature = false;
+    if (bk) {
+      bkRow = ev(bk.ci, bk.aim, bk.p);
+      if (bkRow.cost === 0) { const e = bookSave(c, bkRow, 1); bkRow.book = { hit: true, plays: e ? e.plays : 1, tested: e ? e.tested : 1 }; return bkRow; }
+      bkMature = (bk.tested || 0) >= 1500 && bkRow.cost <= bk.cost + 0.15;
+      if (bkMature) prog && prog('Book · known shot, refining');
+    }
     const jobs = [];
     if (o.full) {
       if (c.lie !== 'green') {
@@ -209,7 +244,7 @@
         for (let a = -(o.deep ? 0.3 : 0.15); a <= (o.deep ? 0.3001 : 0.1501); a += o.deep ? 0.01 : 0.015) for (const m of [0.85, 0.95, 1, 1.05, 1.12, 1.2, 1.3, 1.45]) jobs.push([PT, pinA + a, p0 * m]);
       }
     } else for (let p = 0.04; p <= 1.12; p += 0.02) jobs.push([o.ci, o.aim, p]);
-    await run(jobs, 'Thinking');
+    if (!bkMature) await run(jobs, 'Thinking');
     if (!best) throw new Error('nothing to plan');
     const refine = async (n, da, dp, st) => {
       if (best.cost === 0) return;
@@ -221,6 +256,11 @@
     };
     if (o.full) { await refine(4, 0.02, 0.03, 1); await refine(2, 0.007, 0.012, 1); await refine(1, 0.0025, 0.005, 1); if (CL[best.ci].putter) await refine(1, 0.001, 0.0025, 2); if (o.deep && best.cost !== 0) { const r = best, j = []; for (let a = -5; a <= 5; a++) for (let p = -3; p <= 3; p++) j.push([r.ci, r.aim + a * 0.0007, r.p + p / backLen(CL[r.ci].putter)]); await run(j, 'Precision'); } }
     else { await refine(2, 0, 0.006, 2); await refine(1, 0, 0.0015, 2); }
+    if (o.full) {
+      if (bkRow && best.cost !== 0) await refine(1, 0.0012, 0.002, 2);
+      const e = bookSave(c, best, memo.size);
+      if (e) best.book = { hit: !!bk, plays: e.plays, tested: e.tested };
+    }
     return best;
   }
 
@@ -344,6 +384,7 @@
     const tier=PRACTICE21_TIERS[skill],d=sim.distPinAt(c.H,c.x,c.z);
     const max=p21Budget(tier,c,d),start=performance.now(),deadline=start+tier.ms;
     const key=p21Key(c,o,skill),clubs=o.full?p21Clubs(c,tier):[o.ci],aim0=o.full?Math.atan2(c.H.pin.x-c.x,c.H.pin.z-c.z):o.aim;
+    const bk=o.full?bookLookup(c):null;
     const memo=new Map(),leaders=[],stats={tested:0,primary:0,followups:0,confidence:0,cups:0,timedOut:false};
     const cancelled=()=>!human21On()||(o.cancel&&o.cancel());
     let yieldAt=start,best=null,bestSafe=null,refineSeeds=[],aceAt=null;
@@ -364,6 +405,7 @@
     }
     // Reuse only nominal candidate seeds from exactly the same starting context.
     if(session.memory?.key===key){for(const a of session.memory.seeds){if(!evaluate(a))break;await pause('Remembered');}}
+    if(bk){if(!clubs.includes(bk.ci))clubs.push(bk.ci);evaluate({ci:bk.ci,aim:bk.aim,p:bk.p});}
     const reserve=Math.min(Math.floor(max*.65),(c.lie==='green'?0:tier.look*3)+tier.confidence*3);
     const primaryLimit=Math.max(1,max-reserve);
     for(let i=0;i<primaryLimit*5&&stats.primary<primaryLimit;i++){
@@ -427,7 +469,8 @@
     }
     if(cancelled())throw new Error('Practice search cancelled');
     session.memory={key,seeds:leaders.slice(0,8).map(({ci,aim,p})=>({ci,aim,p}))};
-    return {...best,stats};
+    const bkE=o.full?bookSave(c,best,stats.tested):null;
+    return {...best,stats,book:bkE?{hit:!!bk,plays:bkE.plays,tested:bkE.tested}:null};
   }
   let practiceSession=null;
   function practiceProfile(c,skill) {
@@ -527,7 +570,8 @@
       const pinA = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z), da = (ST.aim - pinA) * 57.3;
       const line = (CL[best.ci].putter ? 'PUT' : CL[best.ci].s) + ' · ' + (so.power * 100).toFixed(1) + '% · aim ' + Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'R' : 'L');
       const report=best.stats?' · '+best.stats.tested+' sims / '+best.stats.followups+' follow-ups / '+best.stats.confidence+' confidence'+(best.stats.timedOut?' (time limit)':'')+(best.stats.selectedConfidence?' · modeled cups '+best.stats.selectedConfidence.cups+'/'+best.stats.selectedConfidence.count:''):'';
-      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report);
+      const bookNote=best.book?(best.book.hit?' · Book: known shot, visit '+best.book.plays+' ('+best.book.tested+' sims banked)':' · Book: saved for next time'):'';
+      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote);
       const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report};
       if(!h21)last=record;
       const expectedAim=ST.aim;
