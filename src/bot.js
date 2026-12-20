@@ -294,6 +294,36 @@
       sty:{tb:clamp((putt?400:640)*(1+scale*(.08*shared+.06*noise())),270,1250),
       ratio:clamp((putt?2:3.2)*Math.exp(tempo),.8,8),start:scale*(1.8*shared+1.3*noise()),bend:putt?0:scale*(3*shared+2.5*noise())}};
   }
+  /* Dispersion-aware aiming (null branch, Human 2.0): the nominal planner finds
+     the best perfect shot, but a human's spread around it can carry into a
+     hazard the perfect shot never touches. Re-score a grid of aim/power offsets
+     around the nominal shot under sampled human error (the session profile)
+     and keep the offset with the best expected finish — aim at the safe side
+     of your own dispersion, like a real player. */
+  async function dispPlan(c, base, session, cancel) {
+    const putt = CL[base.ci].putter;
+    const aims = putt ? [-0.012, -0.006, 0, 0.006, 0.012] : [-0.03, -0.015, 0, 0.015, 0.03];
+    const pows = putt ? [0.97, 1, 1.03] : [0.98, 1, 1.02];
+    const K = 14;
+    let bestRow = null;
+    for (const da of aims) for (const fp of pows) {
+      if (cancel && cancel()) throw new Error('Shot cancelled');
+      const aim = base.aim + da, p = clamp(base.p * fp, 0.035, 1.12);
+      let sum = 0;
+      for (let i = 0; i < K; i++) {
+        const s = practiceHumanShot(c, { ci: base.ci, aim, power: p }, session.profile, session.count);
+        const so = swipeOpt(buildSwipe(base.ci, s.p, s.sty), base.ci, c.lie);
+        if (so.mishap) { sum += 12; continue; }
+        const out = simShot(c, base.ci, s.aim, so.power, so.opt);
+        sum += cost(c.H, out) + (out.res === 'water' || out.res === 'ob' ? 2.5 : 0);
+      }
+      const score = sum / K;
+      if (!bestRow || score < bestRow.score) bestRow = { ci: base.ci, aim, p, score };
+      await sleep(0);
+    }
+    if (!bestRow) return base;
+    return { ...base, aim: bestRow.aim, p: bestRow.p, disp: { shift: bestRow.aim - base.aim, samples: K * aims.length * pows.length } };
+  }
   /* Human 2.1: bounded strategy and confidence engine. On the null branch it runs on every course, daily included.
      All candidate, follow-up and uncertainty calculations are non-input simulations. */
   const PRACTICE21_TIERS={
@@ -554,6 +584,7 @@
       }else if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, deep: S.deep, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else { const p = quant(ST.club, S.pow / 100); best = { ci: ST.club, aim: ST.aim, p }; }
+      if(h2&&!h21&&mode==='auto'){ status(humanLabel()+' · Checking your dispersion…'); best=await dispPlan(c,best,session,()=>!valid()||ST.mode!=='address'); }
       if(!valid()||ST.mode!=='address')throw new Error('Shot cancelled: state changed');
       if(mode==='auto'){if(!setClub(best.ci))throw new Error("couldn't switch club");if(!h2)aimTo(best.aim);}
       if (ST.club !== best.ci) throw new Error('club changed');
@@ -571,7 +602,8 @@
       const line = (CL[best.ci].putter ? 'PUT' : CL[best.ci].s) + ' · ' + (so.power * 100).toFixed(1) + '% · aim ' + Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'R' : 'L');
       const report=best.stats?' · '+best.stats.tested+' sims / '+best.stats.followups+' follow-ups / '+best.stats.confidence+' confidence'+(best.stats.timedOut?' (time limit)':'')+(best.stats.selectedConfidence?' · modeled cups '+best.stats.selectedConfidence.cups+'/'+best.stats.selectedConfidence.count:''):'';
       const bookNote=best.book?(best.book.hit?' · Book: known shot, visit '+best.book.plays+' ('+best.book.tested+' sims banked)':' · Book: saved for next time'):'';
-      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote);
+      const dispNote=best.disp&&Math.abs(best.disp.shift)>=0.002?' · Dispersion: aim shifted '+(Math.abs(best.disp.shift)*57.3).toFixed(1)+'° for your spread':'';
+      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote+dispNote);
       const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report};
       if(!h21)last=record;
       const expectedAim=ST.aim;
