@@ -212,7 +212,7 @@
       let opt = null, pw = p;
       if (o.sty) { const so = swipeOpt(buildSwipe(ci, p, o.sty(ci)), ci, c.lie); opt = so.opt; pw = so.power; }
       const out = simShot(c, ci, aim, pw, opt);
-      r = { ci, aim, p, out, cost: cost(H, out) + (out.res !== 'water' && out.res !== 'ob' && nearHazard(H, out.x, out.z) ? 0.8 : 0) };
+      r = { ci, aim, p, out, cost: cost(H, out) + (out.res !== 'water' && out.res !== 'ob' && nearHazard(H, out.x, out.z) ? 1.2 : 0) };
       memo.set(k, r); if (!best || r.cost < best.cost) best = r;
       return r;
     };
@@ -380,7 +380,7 @@
   function p21Score(c,out,tier){
     if(out.res==='cup')return 0;
     if(!Number.isFinite(out.x)||!Number.isFinite(out.z))return 50;
-    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:nearHazard(c.H,out.x,out.z)?tier.hazard*.5:0)+(out.tree?tier.tree:0);
+    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:nearHazard(c.H,out.x,out.z)?tier.hazard:0)+(out.tree?tier.tree:0);
   }
   function p21Candidate(i,c,tier,clubs,aim0,full,seeds){
     const ci=clubs[i%clubs.length],j=Math.floor(i/clubs.length),p0=p21Power(c,ci);
@@ -407,7 +407,7 @@
   function p21ConfidenceRank(row,stats){
     // Mean expected cost plus an explicit hazard/mishap penalty. A robust
     // cup is favored; a fragile nominal cup cannot trump a safer result by itself.
-    return stats.sum/stats.count+2*stats.hazards/stats.count-.35*stats.cups/stats.count+(row.routePenalty||0)*.2;
+    return stats.sum/stats.count+6*stats.hazards/stats.count-.35*stats.cups/stats.count+(row.routePenalty||0)*.2;
   }
   function p21UpdateUncertainty(session,record,actual){
     const pred=record.pred,start=record.start;
@@ -422,12 +422,20 @@
     if(!human21On())throw new Error('Human 2.1 not selected');
     const tier=PRACTICE21_TIERS[skill],d=sim.distPinAt(c.H,c.x,c.z);
     const max=p21Budget(tier,c,d),start=performance.now(),deadline=start+tier.ms;
+    /* Reserve the back of the clock for the follow-up/confidence stages: on
+       long shots the primary search alone can eat the whole budget (15,000
+       sims at driver distances), and the safety stages scheduled after it
+       never ran — exactly how the hole-2 driver kept going in the water.
+       Primary now stops at its sim limit or ~62% of the clock, whichever
+       comes first, whenever this tier has analysis stages (null branch). */
+    const primaryDeadline=(tier.look>0||tier.confidence>0)?start+tier.ms*.62:deadline;
+    let phase=0,primaryLimit=max;
     const key=p21Key(c,o,skill),clubs=o.full?p21Clubs(c,tier):[o.ci],aim0=o.full?Math.atan2(c.H.pin.x-c.x,c.H.pin.z-c.z):o.aim;
     const bk=o.full?bookLookup(c):null;
     const memo=new Map(),leaders=[],stats={tested:0,primary:0,followups:0,confidence:0,cups:0,timedOut:false};
     const cancelled=()=>!human21On()||(o.cancel&&o.cancel());
     let yieldAt=start,best=null,bestSafe=null,refineSeeds=[],aceAt=null;
-    function ready(){if(cancelled())throw new Error('Practice search cancelled');if(performance.now()>=deadline){stats.timedOut=true;return false;}return stats.tested<max;}
+    function ready(){if(cancelled())throw new Error('Practice search cancelled');if(performance.now()>=(phase?deadline:primaryDeadline)){if(phase)stats.timedOut=true;return false;}return stats.tested<(phase?max:primaryLimit);}
     async function pause(label){if(performance.now()-yieldAt>=24||stats.tested%32===0){prog&&prog('Human 2.1 · '+skill+' · '+label+' '+stats.tested+'/'+max);await sleep(0);yieldAt=performance.now();if(cancelled())throw new Error('Practice search cancelled');}}
     function evaluate(a){
       if(!ready())return false;
@@ -446,7 +454,7 @@
     if(session.memory?.key===key){for(const a of session.memory.seeds){if(!evaluate(a))break;await pause('Remembered');}}
     if(bk&&!bk.wet){if(!clubs.includes(bk.ci))clubs.push(bk.ci);evaluate({ci:bk.ci,aim:bk.aim,p:bk.p});}
     const reserve=Math.min(Math.floor(max*.65),(c.lie==='green'?0:tier.look*3)+tier.confidence*3);
-    const primaryLimit=Math.max(1,max-reserve);
+    primaryLimit=Math.max(1,max-reserve);
     for(let i=0;i<primaryLimit*5&&stats.primary<primaryLimit;i++){
       if(!ready())break;
       const refine=stats.primary>=Math.floor(primaryLimit*(1-tier.refine))||(tier.confidence>0&&best&&(stats.cups>0||(!p21Hazard(best.out)&&Number.isFinite(best.out.x)&&Number.isFinite(best.out.z)&&sim.distPinAt(c.H,best.out.x,best.out.z)<3)));
@@ -459,6 +467,7 @@
       if(stats.cups&&tier.confidence===0)break;
       if(aceAt!==null&&tier.confidence>0&&stats.primary-aceAt>=(skill==='expert'?600:250)&&leaders.length>=3)break;
     }
+    phase=1;
     if(!best)throw new Error('No simulated practice candidate');
     // Distinct finalists avoid spending every confidence or lookahead trial on
     // numerically near-identical shots.
@@ -493,7 +502,7 @@
         const sample=practiceHumanShot(c,{ci:row.ci,aim:row.aim,power:row.p},profile,session.count,rng);
         const so=swipeOpt(buildSwipe(row.ci,sample.p,sample.sty),row.ci,c.lie);
         const out=so.mishap?{res:'mishap'}:p21Trace(c,row.ci,sample.aim,so.power,so.opt);
-        stats.tested++;stats.confidence++;cs.count++;if(out.res==='cup')cs.cups++;if(p21Hazard(out)||so.mishap)cs.hazards++;
+        stats.tested++;stats.confidence++;cs.count++;if(out.res==='cup')cs.cups++;if(p21Hazard(out)||so.mishap)cs.hazards++;else if(nearHazard(c.H,out.x,out.z))cs.hazards+=.5;
         cs.sum+=so.mishap?12:p21Score(c,out,tier);
         await pause('Confidence');
       }
