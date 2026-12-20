@@ -314,7 +314,7 @@
     return true;
   };
   async function shoot(mode,fromAuto=false) {
-    if(busy||(fromAuto&&human2Selected()))return;
+    if(busy)return;
     const epoch=++shotEpoch;busy = true; paint();
     try {
       if (!(await ready())) return;
@@ -441,7 +441,7 @@
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing; auto-play is unavailable while Human 2.0 is selected.</div></div>' +
+    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round in Human 2.0.</div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
     '<div class=coach data-v=coach></div>';
@@ -462,8 +462,7 @@
     const tag = q('[data-v=humtag]'), h2=S.humanStyle==='human2';
     q('[data-v=humanStyleRow]').hidden=!S.human;q('[data-v=humanSkillRow]').hidden=!S.human||!h2;
     q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;
-    q('[data-k=autoplay]').disabled=human2Selected();
-    if(human2Selected()&&S.autoplay){S.autoplay=false;q('[data-k=autoplay]').checked=false;}
+    q('[data-k=autoplay]').disabled=false;
     tag.textContent = !S.human ? 'daily + past courses' : 'on';
     tag.className = 'tag' + (S.human ? ' ok' : '');
     const N = +S.warm || 0, n = warmN();
@@ -490,7 +489,6 @@
     if(k==='humanStyle'){if(!['classic','human2'].includes(i.value))return;S[k]=i.value;}
     else if(k==='humanSkill'){if(!Object.prototype.hasOwnProperty.call(PRACTICE_HUMAN_SKILLS,i.value))return;S[k]=i.value;}
     else S[k] = i.type === 'checkbox' ? i.checked : +i.value;
-    if(human2Selected())S.autoplay=false;
     if (k === 'autoplay' && S.autoplay) S.tab = 'auto';
     save(); paint();
   });
@@ -510,7 +508,7 @@
       last.done = true; const L = ST.log[last.n], H = T.hole();
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }));
     }
-    if (!S.autoplay || human2Selected() || busy || host.style.display === 'none') { apSince = 0; return; }
+    if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
     if (T.tut && T.tut().step) { const b = $('tSkip'); if (b) b.click(); return; }
     if (ST.mode === 'intro') { introTap(); return; }
     if (ST.mode === 'address') { if (!apSince) apSince = performance.now(); else if (performance.now() - apSince > 700) { apSince = 0; shoot('auto',true); } return; }

@@ -21,7 +21,7 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 | **Assist** | You aim and pick the club with the game's controls, and the bot does the swipe. *Auto power* chooses the power, or you set it with the slider. |
 | **Caddie** | You swing yourself. An overlay shows the best club, aim and power, and where the ball will finish. *Set club + aim for me* sets them up. A live power bar and tempo coach run while you swipe. |
 | **Human Classic** | The original variation and warm-up controls. **Daily and past courses.** |
-| **Human 2.0** | Synthetic skill profiles, session tendencies and correlated power/aim/tempo variation, with frame-by-frame (smooth animated) aim and swing motion, and selectable skill levels. **Daily and past courses.** Explicit Play shot or Swing; auto-play is disabled while selected. |
+| **Human 2.0** | Synthetic skill profiles, session tendencies and correlated power/aim/tempo variation, with frame-by-frame (smooth animated) aim and swing motion, and selectable skill levels. **Daily and past courses.** Play shot or Swing, or Auto-play the whole round while selected. |
 
 Scores from Auto, Assist and Caddie on today's course count on the daily leaderboard. Past courses are practice only.
 
