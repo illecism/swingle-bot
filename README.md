@@ -1,4 +1,6 @@
-# Swingle Bot — 2.2 Main
+# Swingle Bot — 2.2 Null
+
+> **Null branch:** Human mode is enabled on the daily course. Everything that was past-course-only on Main — Human Classic, Human 2.0, its smooth animated aiming and swinging, and its skill levels — works on today's course here too.
 
 A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each shot, it runs the shot through the game's own physics code, so it knows where the ball will finish before it's hit.
 
@@ -18,18 +20,18 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 | **Auto** | Picks the club, aim and power, then swings cleanly: 3.2 : 1 tempo on full swings, 2 : 1 on putts. *Auto-play* plays the whole round. |
 | **Assist** | You aim and pick the club with the game's controls, and the bot does the swipe. *Auto power* chooses the power, or you set it with the slider. |
 | **Caddie** | You swing yourself. An overlay shows the best club, aim and power, and where the ball will finish. *Set club + aim for me* sets them up. A live power bar and tempo coach run while you swipe. |
-| **Human Classic** | The original practice variation and warm-up controls. **Past courses only.** |
-| **Human 2.0** | Synthetic skill profiles, session tendencies and correlated power/aim/tempo variation, with frame-by-frame aim and practice swing motion. **Past practice courses only.** Explicit Play shot or Swing; auto-play is disabled while selected. |
+| **Human Classic** | The original variation and warm-up controls. **Daily and past courses.** |
+| **Human 2.0** | Synthetic skill profiles, session tendencies and correlated power/aim/tempo variation, with frame-by-frame (smooth animated) aim and swing motion, and selectable skill levels. **Daily and past courses.** Explicit Play shot or Swing; auto-play is disabled while selected. |
 
 Scores from Auto, Assist and Caddie on today's course count on the daily leaderboard. Past courses are practice only.
 
 ## Main versus beta
 
-Main has Auto, Assist and Caddie, with a Human mode toggle and Classic / Human 2.0 selector. In Human 2.0, choose Beginner, Casual, Experienced or Expert. The model profile resets with a new round or skill. The bias schedule is synthetic, not feedback-based learning or calibrated from recorded players. Aim is interpolated over frames and the practice swipe is sent over elapsed real time rather than using the existing instantaneous fake-clock path. The idealized physics prediction may differ from the actual timed swipe. Closing the panel, switching settings or tabs, changing the course/ball, hiding the page, resizing or an interrupted motion cancels before further shooting where possible; an already-launched shot cannot be undone. An unsupported gesture reports an error instead of retrying with another swing. Main's original restriction against Human mode on the daily course is retained.
+Main has Auto, Assist and Caddie, with a Human mode toggle and Classic / Human 2.0 selector. In Human 2.0, choose Beginner, Casual, Experienced or Expert. The model profile resets with a new round or skill. The bias schedule is synthetic, not feedback-based learning or calibrated from recorded players. Aim is interpolated over frames and the practice swipe is sent over elapsed real time rather than using the existing instantaneous fake-clock path. The idealized physics prediction may differ from the actual timed swipe. Closing the panel, switching settings or tabs, changing the course/ball, hiding the page, resizing or an interrupted motion cancels before further shooting where possible; an already-launched shot cannot be undone. An unsupported gesture reports an error instead of retrying with another swing. Main's original restriction against Human mode on the daily course is **removed on this branch**: Human Classic and Human 2.0 (skill levels and animated aim/swing included) are enabled on the daily course as well as past courses.
 
 The Practice Lab, map, remembered-shot search, trajectory search and confidence diagnostics remain on [beta/v2.1](https://github.com/illecism/swingle-bot/tree/beta/v2.1). No Lab code or tab is included in Main.
 
-Validation: 17 mock/static checks passed, including the prior Classic shot path, Human 2.0 gating, frame interpolation, cancellation and controls. Actual course integration and iPhone Safari/Chrome behavior still require device testing. Use automation only where permitted.
+Validation: Main's 17 mock/static checks passed, including the prior Classic shot path, Human 2.0 gating, frame interpolation, cancellation and controls. The null branch changes only that gating (daily course enabled) plus labels/docs; the bookmarklet build re-verifies that the built code parses. Actual course integration and iPhone Safari/Chrome behavior still require device testing. Use automation only where permitted.
 
 ## How it works
 

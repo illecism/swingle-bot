@@ -48,11 +48,11 @@
     let hi = R && R.holes ? R.holes.indexOf(H) : 0; if (hi < 0) hi = 0;
     return { H, hi, day: R ? R.day : H.day, W: ball.windVec(H), x: ST.ball.x, z: ST.ball.z, n: ST.log ? ST.log.length : 0, lie: sim.lieAt(H, ST.ball.x, ST.ball.z) };
   };
-  /* past course = round day is before today. Only then can Human mode switch on. */
+  /* past course = round day is before today. Status display only — on the null branch it no longer gates Human mode, which is enabled on every course, daily included. */
   const isPast = () => { try { const R = T.round(); return !!(R && R.day && R.day < hl.dayKey()); } catch (e) { return false; } };
-  const humanOn = () => S.human && isPast();
+  const humanOn = () => !!S.human;
   const human2Selected=()=>!!S.human&&S.humanStyle==='human2';
-  const human2On = () => human2Selected()&&isPast();
+  const human2On = () => human2Selected();
   const backLen = putt => clamp(innerHeight * 0.3, 95, 230) * (putt ? 0.75 : 1);
   const quant = (ci, p) => { const L = backLen(CL[ci].putter); return clamp(Math.round(clamp(p, 0.035, 1.12) * L), Math.ceil(0.031 * L), Math.floor(1.12 * L)) / L; };
 
@@ -217,7 +217,7 @@
     return best;
   }
 
-  /* ---------- Human mode (past courses only) ---------- */
+  /* ---------- Human mode (all courses, daily included — null branch) ---------- */
   const warmN = () => store.get('hum_n', 0);
   const warmE = () => { const N = Math.max(0, +S.warm || 0), n = warmN(); return n >= N ? 0 : Math.pow(1 - n / N, 0.8); };
   function drawHuman(e) {
@@ -230,7 +230,7 @@
   }
   const withErr = (sty, err, putt) => ({ tb: sty.tb, ratio: clamp(sty.ratio * err.ratio, 0.8, 9), start: sty.start + err.start * (putt ? 0.4 : 1), bend: putt ? 0 : sty.bend + err.bend });
 
-  /* Human 2.0 is practice-only, opt-in and explicitly triggered by the player. */
+  /* Human 2.0 is opt-in and explicitly triggered by the player. On the null branch it runs on the daily course too, with its skill levels and smooth animated aim/swing. */
   const PRACTICE_HUMAN_SKILLS={beginner:1.8,casual:1.2,experienced:.7,expert:.38};
   function practiceHumanProfile(skill, random=gauss) {
     const scale=PRACTICE_HUMAN_SKILLS[skill]??.7;
@@ -315,7 +315,6 @@
   };
   async function shoot(mode,fromAuto=false) {
     if(busy||(fromAuto&&human2Selected()))return;
-    if(human2Selected()&&!isPast()){status('Human 2.0 is available on past practice courses only.');return;}
     const epoch=++shotEpoch;busy = true; paint();
     try {
       if (!(await ready())) return;
@@ -437,12 +436,12 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot 2.2</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 2.2 Null</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Past practice courses only. Tap Play shot or Swing; auto-play is unavailable while Human 2.0 is selected.</div></div>' +
+    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing; auto-play is unavailable while Human 2.0 is selected.</div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot</button></div>' +
     '<div class=coach data-v=coach></div>';
@@ -460,13 +459,13 @@
     q('[data-v=pow]').textContent = (+S.pow).toFixed(1) + '%';
     q('[data-k=pow]').disabled = !!S.autopow;
     qa('.big').forEach(b => { b.disabled = busy; });
-    const past = isPast(), tag = q('[data-v=humtag]'), h2=S.humanStyle==='human2';
+    const tag = q('[data-v=humtag]'), h2=S.humanStyle==='human2';
     q('[data-v=humanStyleRow]').hidden=!S.human;q('[data-v=humanSkillRow]').hidden=!S.human||!h2;
     q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;
     q('[data-k=autoplay]').disabled=human2Selected();
     if(human2Selected()&&S.autoplay){S.autoplay=false;q('[data-k=autoplay]').checked=false;}
-    tag.textContent = !S.human ? 'past courses only' : past ? 'on' : "off on today's course";
-    tag.className = 'tag' + (S.human ? (past ? ' ok' : ' off') : '');
+    tag.textContent = !S.human ? 'daily + past courses' : 'on';
+    tag.className = 'tag' + (S.human ? ' ok' : '');
     const N = +S.warm || 0, n = warmN();
     q('[data-v=warmn]').textContent = n >= N ? 'done (' + n + ')' : n + '/' + N;
     const fresh = tr.rec && tr.rKey === posKey();
