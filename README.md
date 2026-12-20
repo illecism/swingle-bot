@@ -1,4 +1,4 @@
-# Swingle Bot
+# Swingle Bot — 2.2 Main
 
 A helper for [playswingle.com](https://playswingle.com) that runs as a Safari bookmarklet on iPhone (it also works in desktop browsers). Before each shot, it runs the shot through the game's own physics code, so it knows where the ball will finish before it's hit.
 
@@ -18,14 +18,23 @@ This only works in the browser. It doesn't work inside the Swingle iPhone app.
 | **Auto** | Picks the club, aim and power, then swings cleanly: 3.2 : 1 tempo on full swings, 2 : 1 on putts. *Auto-play* plays the whole round. |
 | **Assist** | You aim and pick the club with the game's controls, and the bot does the swipe. *Auto power* chooses the power, or you set it with the slider. |
 | **Caddie** | You swing yourself. An overlay shows the best club, aim and power, and where the ball will finish. *Set club + aim for me* sets them up. A live power bar and tempo coach run while you swipe. |
-| **Human mode** | Adds tempo jitter of ±0.05–0.1, curve on most shots, and a warm-up of misses that fades out over a set number of shots (200 by default). **Past courses only:** it switches itself off on today's course. |
+| **Human Classic** | The original practice variation and warm-up controls. **Past courses only.** |
+| **Human 2.0** | Synthetic skill profiles, session tendencies and correlated power/aim/tempo variation, with frame-by-frame aim and practice swing motion. **Past practice courses only.** Explicit Play shot or Swing; auto-play is disabled while selected. |
 
 Scores from Auto, Assist and Caddie on today's course count on the daily leaderboard. Past courses are practice only.
+
+## Main versus beta
+
+Main has Auto, Assist and Caddie, with a Human mode toggle and Classic / Human 2.0 selector. In Human 2.0, choose Beginner, Casual, Experienced or Expert. The model profile resets with a new round or skill. The bias schedule is synthetic, not feedback-based learning or calibrated from recorded players. Aim is interpolated over frames and the practice swipe is sent over elapsed real time rather than using the existing instantaneous fake-clock path. The idealized physics prediction may differ from the actual timed swipe. Closing the panel, switching settings or tabs, changing the course/ball, hiding the page, resizing or an interrupted motion cancels before further shooting where possible; an already-launched shot cannot be undone. An unsupported gesture reports an error instead of retrying with another swing. Main's original restriction against Human mode on the daily course is retained.
+
+The Practice Lab, map, remembered-shot search, trajectory search and confidence diagnostics remain on [beta/v2.1](https://github.com/illecism/swingle-bot/tree/beta/v2.1). No Lab code or tab is included in Main.
+
+Validation: 17 mock/static checks passed, including the prior Classic shot path, Human 2.0 gating, frame interpolation, cancellation and controls. Actual course integration and iPhone Safari/Chrome behavior still require device testing. Use automation only where permitted.
 
 ## How it works
 
 - The game exposes a test hook, `window.__tg`. Through it the bot reads the game state (ball, club, aim, hole, round) and plays scripted swipes. The bot changes club and aim by sending the game's own key and drag inputs.
-- The bot imports the game's physics modules (`sim.js`, `ball.js`, `hole.js`) at the same URLs the game uses. It then plays candidate shots through `launch` / `shotStep` / `settle` with the same per-shot random seed, so its predictions match the real result exactly.
+- The bot imports the game's physics modules (`sim.js`, `ball.js`, `hole.js`) at the same URLs the game uses. It then plays candidate shots through `launch` / `shotStep` / `settle` with the same per-shot random seed, so the prediction uses the same modeled inputs; real-time Human 2.0 swipe timing can differ from the predicted inputs.
 - For each candidate swipe, a copy of the game's swipe maths works out the tempo, start line and bend that the game will read from it. That lets Human mode plan around its own curve.
 - The planner first runs a coarse search over club, aim and power (a few hundred simulated shots), then refines in two finer passes. It scores each finishing spot by estimated strokes left, with penalties for water and out of bounds.
 
@@ -47,3 +56,4 @@ This rebuilds `dist/bot.min.js`, `dist/bookmarklet.txt` and `docs/index.html` (t
 - `dist/bot.min.js`: minified build
 - `docs/index.html`: install page with a Copy button (built from `docs/install.template.html`)
 - `build.mjs`: build script
+
