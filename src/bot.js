@@ -36,7 +36,7 @@
     get(k, d) { try { const v = localStorage.getItem('swb_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('swb_' + k, JSON.stringify(v)); } catch (e) {} },
   };
-  const S = Object.assign({ tab: 'auto', autoplay: false, deep: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
+  const S = Object.assign({ tab: 'auto', autoplay: false, deep: false, aceLuck: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
   /* Null-branch build number — shown in the panel header, the shrunk pill and
      the Ready line so the running build is identifiable at a glance. Bump on
@@ -44,8 +44,8 @@
      button, b4 Precision, b5 CDN loader, b6 v2.3/Human 2.1 rebase, b7 Expert
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
-     Book aim-offset learning. */
-  const VER = 'b13';
+     Book aim-offset learning, b14 Ace luck. */
+  const VER = 'b14';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -626,10 +626,22 @@
       if(!valid()||ST.mode!=='address')throw new Error('Shot cancelled: state changed');
       if(mode==='auto'){if(!setClub(best.ci))throw new Error("couldn't switch club");if(!h2)aimTo(best.aim);}
       if (ST.club !== best.ci) throw new Error('club changed');
-      let p = best.p, sty = styFn ? styFn(best.ci) : pureStyle(best.ci);
+      let p = best.p, sty = styFn ? styFn(best.ci) : pureStyle(best.ci), luckNote = '';
       if (hd) { ST.aim += hd.err.aim; ST.previewDirty = true; p = quant(best.ci, p * hd.err.p); sty = withErr(sty, hd.err, CL[best.ci].putter); }
       if(h2){
-        const sample=practiceHumanShot(c,{ci:best.ci,aim:best.aim,power:best.p},session.profile,session.count);
+        let sample=practiceHumanShot(c,{ci:best.ci,aim:best.aim,power:best.p},session.profile,session.count);
+        if(S.aceLuck&&best.out&&(best.out.res==='cup'||sim.distPinAt(c.H,best.out.x,best.out.z)<=1.5)){
+          let bestScore=Infinity,bestSample=sample,luckCup=false;
+          for(let li=0;li<24;li++){
+            const cand=li?practiceHumanShot(c,{ci:best.ci,aim:best.aim,power:best.p},session.profile,session.count):sample;
+            const so2=swipeOpt(buildSwipe(best.ci,cand.p,cand.sty),best.ci,c.lie);
+            const o2=so2.mishap?null:simShot(c,best.ci,cand.aim,so2.power,so2.opt);
+            const sc=o2?cost(c.H,o2)+(o2.res==='cup'?-10:0):99;
+            if(sc<bestScore){bestScore=sc;bestSample=cand;luckCup=!!(o2&&o2.res==='cup');}
+            if(luckCup)break;
+          }
+          sample=bestSample;luckNote=' · Ace luck: luckiest of 24 draws'+(luckCup?' — it holes out in the sim':'');
+        }
         p=sample.p;sty=sample.sty;
         status(humanLabel()+' · Setting aim…');
         await practiceAimTo(sample.aim,()=>valid()&&ST.club===best.ci);
@@ -641,7 +653,7 @@
       const report=best.stats?' · '+best.stats.tested+' sims / '+best.stats.followups+' follow-ups / '+best.stats.confidence+' confidence'+(best.stats.timedOut?' (time limit)':'')+(best.stats.selectedConfidence?' · modeled cups '+best.stats.selectedConfidence.cups+'/'+best.stats.selectedConfidence.count:''):'';
       const bookNote=best.book?(best.book.hit?' · Book: known shot, visit '+best.book.plays+' ('+best.book.tested+' sims banked)'+(best.book.shifted?', aim corrected from real results':''):' · Book: saved for next time'):'';
       const dispNote=best.disp&&Math.abs(best.disp.shift)>=0.002?' · Dispersion: aim shifted '+(Math.abs(best.disp.shift)*57.3).toFixed(1)+'° for your spread':'';
-      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote+dispNote);
+      status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote+dispNote+luckNote);
       const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report,bkKey:best.book?bookKey(c):null};
       if(!h21)last=record;
       const expectedAim=ST.aim;
@@ -740,7 +752,7 @@
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=deep> Precision shot (slower, finer search)</label><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
-    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option><option value=human21>Human 2.1</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round.</div></div>' +
+    '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option><option value=human21>Human 2.1</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round.</div><label class=row data-v=aceLuckRow hidden><input type=checkbox data-k=aceLuck> Ace luck — on ace-able shots, keep the luckiest human draw (2.0/2.1)</label></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
     '<button class=pill data-a=max>⛳ Bot '+VER+'</button></div>' +
     '<div class=coach data-v=coach></div>' +
@@ -762,7 +774,7 @@
     q('[data-a=qp]').disabled = busy;
     const tag = q('[data-v=humtag]'), h2=['human2','human21'].includes(S.humanStyle);
     q('[data-v=humanStyleRow]').hidden=!S.human;q('[data-v=humanSkillRow]').hidden=!S.human||!h2;
-    q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;
+    q('[data-v=classicWarm]').hidden=!S.human||h2;q('[data-v=human2Note]').hidden=!S.human||!h2;q('[data-v=aceLuckRow]').hidden=!S.human||!h2;
     q('[data-v=human2Note]').textContent=S.humanStyle==='human21'?'Human 2.1: '+({beginner:'basic shot search',casual:'wider club and hazard checks',experienced:'lookahead and confidence checks',expert:'ace-focused refinement and confidence checks'}[S.humanSkill]||'practice search')+'. Daily and past courses; tap Play shot or Swing, or Auto-play the round.':'Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round.';
     q('[data-k=autoplay]').disabled=false;
     tag.textContent = !S.human ? 'daily + past courses' : 'on';
