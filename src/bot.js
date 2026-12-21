@@ -38,6 +38,13 @@
   };
   const S = Object.assign({ tab: 'auto', autoplay: false, deep: false, autopow: true, pow: 80, train: false, human: false, humanStyle: 'classic', humanSkill: 'experienced', warm: 200, x: null, y: null, min: false }, store.get('cfg', {}));
   S.autoplay = false;
+  /* Null-branch build number — shown in the panel header, the shrunk pill and
+     the Ready line so the running build is identifiable at a glance. Bump on
+     every build: b1 daily-enable, b2 Human autoplay, b3 transparent UI + Play
+     button, b4 Precision, b5 CDN loader, b6 v2.3/Human 2.1 rebase, b7 Expert
+     26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
+     b11 confidence-stage fix, b12 this build (version display). */
+  const VER = 'b12';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -715,14 +722,14 @@
     '.good{color:#4ee07a}.bad{color:#ff8a6b}' +
     '</style>' +
     '<div class=wrap><div class=card>' +
-    '<div class=hd data-drag><b>⛳ Swingle Bot 2.3 Null</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
+    '<div class=hd data-drag><b>⛳ Swingle Bot 2.3 Null · '+VER+'</b><button data-a=min>–</button><button data-a=close>✕</button></div>' +
     '<div class=tabs><button data-t=auto>Auto</button><button data-t=assist>Assist</button><button data-t=train>Caddie</button></div>' +
     '<div class=pane data-p=auto><div class=small>Picks the club, aim and power, then swings.</div><button class=big data-a=play>Play shot</button><label class=row><input type=checkbox data-k=deep> Precision shot (slower, finer search)</label><label class=row><input type=checkbox data-k=autoplay> Auto-play the whole round</label></div>' +
     '<div class=pane data-p=assist><div class=small>You aim and pick the club with the game controls. The bot does the swing.</div><label class=row><input type=checkbox data-k=autopow> Auto power</label><div class=row><input type=range min=3 max=112 step=0.1 data-k=pow><span data-v=pow></span></div><button class=big data-a=swing>Swing</button></div>' +
     '<div class=pane data-p=train><label class=row><input type=checkbox data-k=train> Caddie overlay</label><div class=rec data-v=rec></div><button class=big data-a=setup>Set club + aim for me</button><div class=small>Pull down until the yellow bar hits the green mark, then swipe straight up. Slow down, fast up: 3.2 : 1 (putts 2 : 1).</div></div>' +
     '<div class=hum><label class=row><input type=checkbox data-k=human> Human mode <span class=tag data-v=humtag></span></label><label class=row data-v=humanStyleRow>Mode <select data-k=humanStyle><option value=classic>Classic</option><option value=human2>Human 2.0</option><option value=human21>Human 2.1</option></select></label><label class=row data-v=humanSkillRow hidden>Skill <select data-k=humanSkill><option value=beginner>Beginner</option><option value=casual>Casual</option><option value=experienced>Experienced</option><option value=expert>Expert</option></select></label><div class="row small" data-v=classicWarm>Warm-up <input type=number min=0 max=5000 step=10 data-k=warm> <span data-v=warmn></span> <button data-a=reset>Reset</button></div><div class=small data-v=human2Note hidden>Daily and past courses. Pick a skill level, then tap Play shot or Swing — or tick Auto-play to play the whole round.</div></div>' +
     '<div class=st data-v=status>Ready</div></div>' +
-    '<button class=pill data-a=max>⛳ Bot</button></div>' +
+    '<button class=pill data-a=max>⛳ Bot '+VER+'</button></div>' +
     '<div class=coach data-v=coach></div>' +
     '<button class=qp data-a=qp>▶ Play shot</button>';
   document.body.appendChild(host);
@@ -827,7 +834,7 @@
 
   W0.__swb = { open() { host.style.display = ''; S.min = false; paint(); place(); }, plan, simShot, ctx, swipeOpt, buildSwipe };
   paint(); place();
-  status('Ready · ' + (isPast() ? 'past course' : "today's course"));
+  status('Ready · ' + (isPast() ? 'past course' : "today's course") + ' · ' + VER);
 })();
 
 
