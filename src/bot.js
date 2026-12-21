@@ -43,8 +43,9 @@
      every build: b1 daily-enable, b2 Human autoplay, b3 transparent UI + Play
      button, b4 Precision, b5 CDN loader, b6 v2.3/Human 2.1 rebase, b7 Expert
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
-     b11 confidence-stage fix, b12 this build (version display). */
-  const VER = 'b12';
+     b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
+     Book aim-offset learning. */
+  const VER = 'b13';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -192,12 +193,20 @@
     return [c.day, c.hi, Math.round(c.x), Math.round(c.z), c.lie, Math.round(c.H.pin.x), Math.round(c.H.pin.z), ...w].join('|');
   };
   const bookLookup = c => { const e = store.get('book', {})[bookKey(c)]; return e && Number.isFinite(e.aim) && Number.isFinite(e.p) ? e : null; };
+  /* Correct a banked aim by the entry's learned real-world offset: if real
+     finishes keep landing off[0]/off[1] metres from the predicted finish,
+     aim at predicted-minus-offset so the real ball lands where the sim
+     intended (null branch, b13). */
+  function bookShiftedAim(c, e) {
+    if (!e || !e.off || !Number.isFinite(e.ox)) return e;
+    return { ...e, aim: Math.atan2(e.ox - e.off[0] - c.x, e.oz - e.off[1] - c.z) };
+  }
   function bookSave(c, row, tested) {
     if (!row || !Number.isFinite(row.cost)) return null;
     const b = store.get('book', {}), k = bookKey(c), old = b[k];
     let e;
     if (old && old.cost <= row.cost) { e = old; e.plays = (e.plays || 1) + 1; e.tested = (e.tested || 0) + tested; }
-    else e = { ci: row.ci, aim: row.aim, p: row.p, cost: row.cost, plays: ((old && old.plays) || 0) + 1, tested: ((old && old.tested) || 0) + tested };
+    else { e = { ci: row.ci, aim: row.aim, p: row.p, cost: row.cost, plays: ((old && old.plays) || 0) + 1, tested: ((old && old.tested) || 0) + tested, off: old ? old.off : undefined }; if (row.out && Number.isFinite(row.out.x)) { e.ox = row.out.x; e.oz = row.out.z; } }
     b[k] = e;
     const keys = Object.keys(b);
     if (keys.length > BOOK_MAX) { keys.sort((x, y) => (b[x].plays || 0) - (b[y].plays || 0)); for (let i = 0; i < keys.length - BOOK_MAX; i++) delete b[keys[i]]; }
@@ -234,8 +243,9 @@
     const bk = o.full ? bookLookup(c) : null;
     let bkRow = null, bkMature = false;
     if (bk) {
-      bkRow = ev(bk.ci, bk.aim, bk.p);
-      if (bkRow.cost === 0 && !bk.wet) { const e = bookSave(c, bkRow, 1); bkRow.book = { hit: true, plays: e ? e.plays : 1, tested: e ? e.tested : 1 }; return bkRow; }
+      const bkS = bookShiftedAim(c, bk);
+      bkRow = ev(bkS.ci, bkS.aim, bkS.p);
+      if (bkRow.cost === 0 && !bk.wet) { const e = bookSave(c, bkRow, 1); bkRow.book = { hit: true, plays: e ? e.plays : 1, tested: e ? e.tested : 1, shifted: !!bk.off }; return bkRow; }
       bkMature = !bk.wet && (bk.tested || 0) >= 1500 && bkRow.cost <= bk.cost + 0.15;
       if (bkMature) prog && prog('Book · known shot, refining');
     }
@@ -275,7 +285,7 @@
     if (o.full) {
       if (bkRow && best.cost !== 0) await refine(1, 0.0012, 0.002, 2);
       const e = bookSave(c, best, memo.size);
-      if (e) best.book = { hit: !!bk, plays: e.plays, tested: e.tested };
+      if (e) best.book = { hit: !!bk, plays: e.plays, tested: e.tested, shifted: !!(bk && bk.off) };
     }
     return best;
   }
@@ -318,6 +328,9 @@
      of your own dispersion, like a real player. */
   async function dispPlan(c, base, session, cancel) {
     const putt = CL[base.ci].putter;
+    /* The real timed swipe is wilder than the model (b13): sample with an
+       inflated profile so risky lines actually show their wet finishes. */
+    const prof = putt ? session.profile : { ...session.profile, scale: session.profile.scale * 1.5 };
     const aims = putt ? [-0.012, -0.006, 0, 0.006, 0.012] : [-0.03, -0.015, 0, 0.015, 0.03];
     const pows = putt ? [0.97, 1, 1.03] : [0.98, 1, 1.02];
     const K = 14;
@@ -327,7 +340,7 @@
       const aim = base.aim + da, p = clamp(base.p * fp, 0.035, 1.12);
       let sum = 0;
       for (let i = 0; i < K; i++) {
-        const s = practiceHumanShot(c, { ci: base.ci, aim, power: p }, session.profile, session.count);
+        const s = practiceHumanShot(c, { ci: base.ci, aim, power: p }, prof, session.count);
         const so = swipeOpt(buildSwipe(base.ci, s.p, s.sty), base.ci, c.lie);
         if (so.mishap) { sum += 12; continue; }
         const out = simShot(c, base.ci, s.aim, so.power, so.opt);
@@ -459,7 +472,7 @@
     }
     // Reuse only nominal candidate seeds from exactly the same starting context.
     if(session.memory?.key===key){for(const a of session.memory.seeds){if(!evaluate(a))break;await pause('Remembered');}}
-    if(bk&&!bk.wet){if(!clubs.includes(bk.ci))clubs.push(bk.ci);evaluate({ci:bk.ci,aim:bk.aim,p:bk.p});}
+    if(bk&&!bk.wet){if(!clubs.includes(bk.ci))clubs.push(bk.ci);const bkS=bookShiftedAim(c,bk);evaluate({ci:bkS.ci,aim:bkS.aim,p:bkS.p});}
     const reserve=Math.min(Math.floor(max*.65),(c.lie==='green'?0:tier.look*3)+tier.confidence*3);
     primaryLimit=Math.max(1,max-reserve);
     for(let i=0;i<primaryLimit*5&&stats.primary<primaryLimit;i++){
@@ -503,7 +516,7 @@
     for(const row of finalists){
       if(!tier.confidence||!ready())break;
       const cs={count:0,cups:0,hazards:0,sum:0};
-      const rng=p21Noise(137+c.n*19),profile={...session.profile,scale:session.profile.scale*session.uncertainty};
+      const rng=p21Noise(137+c.n*19),profile={...session.profile,scale:session.profile.scale*Math.max(session.uncertainty,c.lie==='green'?1:1.75)};
       for(let i=0;i<tier.confidence;i++){
         if(!ready())break;
         const sample=practiceHumanShot(c,{ci:row.ci,aim:row.aim,power:row.p},profile,session.count,rng);
@@ -525,7 +538,7 @@
     if(cancelled())throw new Error('Practice search cancelled');
     session.memory={key,seeds:leaders.slice(0,8).map(({ci,aim,p})=>({ci,aim,p}))};
     const bkE=o.full?bookSave(c,best,stats.tested):null;
-    return {...best,stats,book:bkE?{hit:!!bk,plays:bkE.plays,tested:bkE.tested}:null};
+    return {...best,stats,book:bkE?{hit:!!bk,plays:bkE.plays,tested:bkE.tested,shifted:!!(bk&&bk.off)}:null};
   }
   let practiceSession=null;
   function practiceProfile(c,skill) {
@@ -626,7 +639,7 @@
       const pinA = Math.atan2(c.H.pin.x - c.x, c.H.pin.z - c.z), da = (ST.aim - pinA) * 57.3;
       const line = (CL[best.ci].putter ? 'PUT' : CL[best.ci].s) + ' · ' + (so.power * 100).toFixed(1) + '% · aim ' + Math.abs(da).toFixed(1) + '° ' + (da < 0 ? 'R' : 'L');
       const report=best.stats?' · '+best.stats.tested+' sims / '+best.stats.followups+' follow-ups / '+best.stats.confidence+' confidence'+(best.stats.timedOut?' (time limit)':'')+(best.stats.selectedConfidence?' · modeled cups '+best.stats.selectedConfidence.cups+'/'+best.stats.selectedConfidence.count:''):'';
-      const bookNote=best.book?(best.book.hit?' · Book: known shot, visit '+best.book.plays+' ('+best.book.tested+' sims banked)':' · Book: saved for next time'):'';
+      const bookNote=best.book?(best.book.hit?' · Book: known shot, visit '+best.book.plays+' ('+best.book.tested+' sims banked)'+(best.book.shifted?', aim corrected from real results':''):' · Book: saved for next time'):'';
       const dispNote=best.disp&&Math.abs(best.disp.shift)>=0.002?' · Dispersion: aim shifted '+(Math.abs(best.disp.shift)*57.3).toFixed(1)+'° for your spread':'';
       status(line + (pred ? ' → ' + fmt(c.H, pred) : '')+report+bookNote+dispNote);
       const record={n:c.n,pred,hole:c.hi,round:initialRound,H:c.H,start:{x:c.x,z:c.z},session:h21?session:null,report,bkKey:best.book?bookKey(c):null};
@@ -797,7 +810,7 @@
       last.done = true; const L = ST.log[last.n], H = T.hole();
       if(last.session&&last.session===practiceSession)p21UpdateUncertainty(last.session,last,L);
       let bookWet='';
-      if(last.bkKey){ const b=store.get('book',{}), e=b[last.bkKey]; if(e&&(L.r==='water'||L.r==='ob')){ e.wet=(e.wet||0)+1; e.cost=(e.cost||0)+3; if(e.wet>=2){ delete b[last.bkKey]; bookWet=' · Book: forgot that shot (wet twice in real play)'; } else bookWet=' · Book: marked that shot wet'; store.set('book',b); } }
+      if(last.bkKey){ const b=store.get('book',{}), e=b[last.bkKey]; if(e&&(L.r==='water'||L.r==='ob')){ e.wet=(e.wet||0)+1; e.cost=(e.cost||0)+3; if(e.wet>=2){ delete b[last.bkKey]; bookWet=' · Book: forgot that shot (wet twice in real play)'; } else bookWet=' · Book: marked that shot wet'; store.set('book',b); } else if(e&&last.pred&&Number.isFinite(L.x)&&Number.isFinite(last.pred.x)){ const off=[L.x-last.pred.x,L.z-last.pred.z]; if(Math.hypot(off[0],off[1])<=40){ e.off=e.off?[e.off[0]*.5+off[0]*.5,e.off[1]*.5+off[1]*.5]:off; store.set('book',b); } } }
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }) + bookWet);
     }
     if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
