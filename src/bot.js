@@ -44,8 +44,8 @@
      button, b4 Precision, b5 CDN loader, b6 v2.3/Human 2.1 rebase, b7 Expert
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
-     Book aim-offset learning, b14 Ace luck. */
-  const VER = 'b14';
+     Book aim-offset learning, b14 Ace luck, b15 Ace hunt. */
+  const VER = 'b15';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -622,6 +622,13 @@
       }else if (mode === 'auto') best = await plan(c, { full: true, sty: styFn, deep: S.deep, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else if (S.autopow) best = await plan(c, { full: false, ci: ST.club, aim: ST.aim, sty: styFn, cancel:()=>!valid()||ST.mode!=='address' }, status);
       else { const p = quant(ST.club, S.pow / 100); best = { ci: ST.club, aim: ST.aim, p }; }
+      if(h2&&S.aceLuck&&mode==='auto'&&best.out&&best.out.res!=='cup'&&sim.distPinAt(c.H,best.out.x,best.out.z)>1.5){
+        status(humanLabel()+' · Ace luck hunting for an ace line…');
+        try {
+          const hunt=await plan(c,{full:true,deep:true,cancel:()=>!valid()||ST.mode!=='address'},status);
+          if(hunt&&hunt.out&&(hunt.out.res==='cup'||sim.distPinAt(c.H,hunt.out.x,hunt.out.z)<=1.5||hunt.cost<best.cost)) best={...best,ci:hunt.ci,aim:hunt.aim,p:hunt.p,out:hunt.out};
+        } catch(e) { if(/cancel/i.test((e&&e.message)||'')) throw e; }
+      }
       if(h2&&!h21&&mode==='auto'){ status(humanLabel()+' · Checking your dispersion…'); best=await dispPlan(c,best,session,()=>!valid()||ST.mode!=='address'); }
       if(!valid()||ST.mode!=='address')throw new Error('Shot cancelled: state changed');
       if(mode==='auto'){if(!setClub(best.ci))throw new Error("couldn't switch club");if(!h2)aimTo(best.aim);}
