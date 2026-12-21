@@ -44,8 +44,9 @@
      button, b4 Precision, b5 CDN loader, b6 v2.3/Human 2.1 rebase, b7 Expert
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
-     Book aim-offset learning, b14 Ace luck, b15 Ace hunt. */
-  const VER = 'b15';
+     Book aim-offset learning, b14 Ace luck, b15 Ace hunt, b16 practice-swing
+     fallback. */
+  const VER = 'b16';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -667,7 +668,11 @@
       await sleep(mode === 'auto' ? 350 : 60);
       await skipTut();
       if(!valid()||ST.mode!=='address'||ST.club!==best.ci||ST.aim!==expectedAim)throw new Error('Shot cancelled: state changed');
-      if(h2){status(humanLabel()+' · Swinging…'+report);await practiceSwipe(sw,()=>valid()&&ST.club===best.ci);session.count++;if(h21)last=record;}
+      if(h2){status(humanLabel()+' · Swinging…'+report);let practiced=true;
+        try { await practiceSwipe(sw,()=>valid()&&ST.club===best.ci); }
+        catch(pe) { if(!valid()||/cancel/i.test((pe&&pe.message)||'')) throw pe; practiced=false; }
+        if(!practiced){ status(humanLabel()+' · Practice swing not accepted — clean swing instead'); doSwipe(sw); }
+        session.count++;if(h21)last=record;}
       else {doSwipe(sw);if(hum)store.set('hum_n',warmN()+1);}
     } catch (e) { status('⚠ ' + (e && e.message ? e.message : e)); }
     finally { busy = false; paint(); }
