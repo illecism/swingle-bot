@@ -45,8 +45,8 @@
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
      Book aim-offset learning, b14 Ace luck, b15 Ace hunt, b16 practice-swing
-     fallback. */
-  const VER = 'b16';
+     fallback, b17 wet-line tombstones. */
+  const VER = 'b17';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -202,6 +202,18 @@
     if (!e || !e.off || !Number.isFinite(e.ox)) return e;
     return { ...e, aim: Math.atan2(e.ox - e.off[0] - c.x, e.oz - e.off[1] - c.z) };
   }
+  /* Wet-line tombstones (b17): when a banked line is deleted after repeated
+     real wet finishes, remember WHERE it finished per context. Every
+     planner pays a cost for finishing near a tombstone, growing with
+     repeats — otherwise the fresh search just re-derives the same
+     sim-optimal wet line forever (the daily hole-2 loop). */
+  function tombPenalty(c, o) {
+    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.z)) return 0;
+    const list = store.get('tombs', {})[bookKey(c)] || [];
+    let pen = 0;
+    for (const p of list) { const d = Math.hypot(o.x - p.x, o.z - p.z); if (d < 12) pen += (1.5 + (p.n || 1)) * (1 - d / 12); }
+    return Math.min(4, pen);
+  }
   function bookSave(c, row, tested) {
     if (!row || !Number.isFinite(row.cost)) return null;
     const b = store.get('book', {}), k = bookKey(c), old = b[k];
@@ -229,7 +241,7 @@
       let opt = null, pw = p;
       if (o.sty) { const so = swipeOpt(buildSwipe(ci, p, o.sty(ci)), ci, c.lie); opt = so.opt; pw = so.power; }
       const out = simShot(c, ci, aim, pw, opt);
-      r = { ci, aim, p, out, cost: cost(H, out) + (out.res !== 'water' && out.res !== 'ob' && nearHazard(H, out.x, out.z) ? 1.2 : 0) };
+      r = { ci, aim, p, out, cost: cost(H, out) + (out.res !== 'water' && out.res !== 'ob' && nearHazard(H, out.x, out.z) ? 1.2 : 0) + tombPenalty(c, out) };
       memo.set(k, r); if (!best || r.cost < best.cost) best = r;
       return r;
     };
@@ -345,7 +357,7 @@
         const so = swipeOpt(buildSwipe(base.ci, s.p, s.sty), base.ci, c.lie);
         if (so.mishap) { sum += 12; continue; }
         const out = simShot(c, base.ci, s.aim, so.power, so.opt);
-        sum += cost(c.H, out) + (out.res === 'water' || out.res === 'ob' ? 2.5 : 0);
+        sum += cost(c.H, out) + (out.res === 'water' || out.res === 'ob' ? 2.5 : 0) + tombPenalty(c, out);
       }
       const score = sum / K;
       if (!bestRow || score < bestRow.score) bestRow = { ci: base.ci, aim, p, score };
@@ -401,7 +413,7 @@
   function p21Score(c,out,tier){
     if(out.res==='cup')return 0;
     if(!Number.isFinite(out.x)||!Number.isFinite(out.z))return 50;
-    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:nearHazard(c.H,out.x,out.z)?tier.hazard:0)+(out.tree?tier.tree:0);
+    return cost(c.H,out)+(p21Hazard(out)?tier.hazard:nearHazard(c.H,out.x,out.z)?tier.hazard:0)+(out.tree?tier.tree:0)+tombPenalty(c,out);
   }
   function p21Candidate(i,c,tier,clubs,aim0,full,seeds){
     const ci=clubs[i%clubs.length],j=Math.floor(i/clubs.length),p0=p21Power(c,ci);
@@ -644,7 +656,7 @@
             const cand=li?practiceHumanShot(c,{ci:best.ci,aim:best.aim,power:best.p},session.profile,session.count):sample;
             const so2=swipeOpt(buildSwipe(best.ci,cand.p,cand.sty),best.ci,c.lie);
             const o2=so2.mishap?null:simShot(c,best.ci,cand.aim,so2.power,so2.opt);
-            const sc=o2?cost(c.H,o2)+(o2.res==='cup'?-10:0):99;
+            const sc=o2?cost(c.H,o2)+(o2.res==='cup'?-10:0)+tombPenalty(c,o2):99;
             if(sc<bestScore){bestScore=sc;bestSample=cand;luckCup=!!(o2&&o2.res==='cup');}
             if(luckCup)break;
           }
@@ -834,7 +846,7 @@
       last.done = true; const L = ST.log[last.n], H = T.hole();
       if(last.session&&last.session===practiceSession)p21UpdateUncertainty(last.session,last,L);
       let bookWet='';
-      if(last.bkKey){ const b=store.get('book',{}), e=b[last.bkKey]; if(e&&(L.r==='water'||L.r==='ob')){ e.wet=(e.wet||0)+1; e.cost=(e.cost||0)+3; if(e.wet>=2){ delete b[last.bkKey]; bookWet=' · Book: forgot that shot (wet twice in real play)'; } else bookWet=' · Book: marked that shot wet'; store.set('book',b); } else if(e&&last.pred&&Number.isFinite(L.x)&&Number.isFinite(last.pred.x)){ const off=[L.x-last.pred.x,L.z-last.pred.z]; if(Math.hypot(off[0],off[1])<=40){ e.off=e.off?[e.off[0]*.5+off[0]*.5,e.off[1]*.5+off[1]*.5]:off; store.set('book',b); } } }
+      if(last.bkKey){ const b=store.get('book',{}), e=b[last.bkKey]; if(e&&(L.r==='water'||L.r==='ob')){ e.wet=(e.wet||0)+1; e.cost=(e.cost||0)+3; if(e.wet>=2){ delete b[last.bkKey]; bookWet=' · Book: forgot that shot (wet twice in real play) — line marked wet here'; const px=Number.isFinite(e.ox)?e.ox:(last.pred?last.pred.x:NaN), pz=Number.isFinite(e.oz)?e.oz:(last.pred?last.pred.z:NaN); if(Number.isFinite(px)&&Number.isFinite(pz)){ const tb=store.get('tombs',{}); const list=tb[last.bkKey]||[]; const ex=list.find(p=>Math.hypot(p.x-px,p.z-pz)<12); if(ex)ex.n=(ex.n||1)+1; else list.push({x:px,z:pz,n:2}); tb[last.bkKey]=list.slice(-4); store.set('tombs',tb); } } else bookWet=' · Book: marked that shot wet'; store.set('book',b); } else if(e&&last.pred&&Number.isFinite(L.x)&&Number.isFinite(last.pred.x)){ const off=[L.x-last.pred.x,L.z-last.pred.z]; if(Math.hypot(off[0],off[1])<=40){ e.off=e.off?[e.off[0]*.5+off[0]*.5,e.off[1]*.5+off[1]*.5]:off; store.set('book',b); } } }
       status(q('[data-v=status]').textContent.split(' | ')[0] + ' | got: ' + fmt(H, { res: L.r, x: L.x, z: L.z, pen: 0 }) + bookWet);
     }
     if (!S.autoplay || busy || host.style.display === 'none') { apSince = 0; return; }
