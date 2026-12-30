@@ -19,7 +19,10 @@
  *   4. Replaces the game.js tag with the edited code (imports rewritten to
  *      absolute URLs), stops the old game's timers/animation/graphics, and
  *      document.write's the new page. Same address, so the game loads
- *      normally — the round restarts.
+ *      normally — the round restarts. (The rAF stub used to stop the old
+ *      game is deleted by the new page's guard script: the window survives
+ *      document.write, and leaving the stub in place froze the new game's
+ *      render loop on a black screen — b20.)
  *   5. Before the game starts, a guard controls posting. Sandbox mode
  *      (default) refuses every non-GET fetch to /api/, blocks sendBeacon
  *      and disables WebSocket: the copy can't send scores or join live
@@ -108,7 +111,9 @@
        WebSocket — the copy can't send scores or join live matches.
        Daily: REST posting flows like the real client (rounds count);
        WebSocket stays off (live matches are not part of the daily). */
-    const guardHead = '<script>\n' + 'window.__swbV = ' + JSON.stringify(V) + '; window.__swbInjected = 1; window.__swbDailyMode = ' + (daily ? '1' : '0') + ';\n';
+    const guardHead = '<script>\n'
+      + 'delete window.requestAnimationFrame; /* the injector stubbed rAF to stop the old game; the swap keeps the same window, so hand the real frame clock back before the game module runs (b20) */\n'
+      + 'window.__swbV = ' + JSON.stringify(V) + '; window.__swbInjected = 1; window.__swbDailyMode = ' + (daily ? '1' : '0') + ';\n';
     const wsOff = "  window.WebSocket = function () { throw new Error('Swingle Bot copy: live matches are off'); };\n";
     const guard = daily
       ? guardHead + wsOff + '</' + 'script>'
@@ -130,7 +135,11 @@
 
     note.textContent = '⛳ Swingle Injector (' + (daily ? 'DAILY' : 'sandbox') + '): restarting the game with the hook…';
 
-    /* ---- stop the old game, then swap ---- */
+    /* ---- stop the old game, then swap ----
+       The rAF stub kills the old game's render loop; it must NOT survive
+       into the new page (same window!) or the new game never draws — the
+       guard script at the top of the rebuilt page deletes it before the
+       game module executes. */
     try {
       W.requestAnimationFrame = () => 0;
       const maxId = setTimeout(() => {}, 0);
