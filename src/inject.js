@@ -20,9 +20,12 @@
  *      absolute URLs), stops the old game's timers/animation/graphics, and
  *      document.write's the new page. Same address, so the game loads
  *      normally — the round restarts.
- *   5. Before the game starts, a guard refuses every non-GET fetch to
- *      /api/, blocks sendBeacon and disables WebSocket: the edited copy
- *      can't send scores or join live matches.
+ *   5. Before the game starts, a guard controls posting. Sandbox mode
+ *      (default) refuses every non-GET fetch to /api/, blocks sendBeacon
+ *      and disables WebSocket: the copy can't send scores or join live
+ *      matches. Daily mode (window.__swbDaily set by the daily loader)
+ *      lets REST posting flow like the real client so daily rounds
+ *      count; WebSocket stays off in both modes.
  *
  * The bot itself is appended as a script tag and boots against
  * window.__swbHook. localStorage (settings, Shot Book) survives the swap
@@ -42,6 +45,11 @@
 
   if (W.__swbHook) { loadBot(); return; }   /* already swapped: just (re)load the bot */
 
+  /* Daily mode (set by the daily loader): the copy keeps the game's real
+     posting, so rounds count — use it on the daily course. Sandbox mode
+     (default) blocks posting: practice and past courses only. */
+  const daily = !!W.__swbDaily;
+
   const gs = [...document.scripts].find(s => /\/game\.js/.test(s.src));
   if (!gs) { alert('Swingle Injector: open the game first (playswingle.com), then tap this bookmark.'); return; }
   const gameURL = gs.src;
@@ -49,7 +57,7 @@
 
   const note = document.createElement('div');
   note.style.cssText = 'position:fixed;inset:auto 0 0 0;z-index:2147483647;background:#121a20;color:#ffcc00;font:600 14px system-ui;padding:10px 14px;text-align:center';
-  note.textContent = '⛳ Swingle Injector: downloading the game…';
+  note.textContent = '⛳ Swingle Injector (' + (daily ? 'DAILY — scores post' : 'sandbox — scores do not post') + '): downloading the game…';
   document.body.appendChild(note);
 
   try {
@@ -95,15 +103,22 @@
     patched += hook;
     patched = patched.replace(/<\/script/gi, '<\\/script');
 
-    /* ---- the posting block, installed before the game starts ---- */
-    const guard = '<script>\n'
-      + 'window.__swbV = ' + JSON.stringify(V) + '; window.__swbInjected = 1;\n'
-      + '(() => { const rf = window.fetch.bind(window);\n'
-      + "  window.fetch = (u, o) => { const url = typeof u === 'string' ? u : (u && u.url) || ''; const m = ((o && o.method) || (u && u.method) || 'GET').toUpperCase();"
-      + " if (m !== 'GET' && /\\/api\\//.test(url)) return Promise.reject(new TypeError('Swingle Bot copy: posting is blocked')); return rf(u, o); };\n"
-      + "  window.WebSocket = function () { throw new Error('Swingle Bot copy: live matches are off'); };\n"
-      + '  if (navigator.sendBeacon) navigator.sendBeacon = () => false;\n'
-      + '})();\n</' + 'script>';
+    /* ---- the posting block, installed before the game starts ----
+       Sandbox: refuse every non-GET /api/ fetch, block sendBeacon, disable
+       WebSocket — the copy can't send scores or join live matches.
+       Daily: REST posting flows like the real client (rounds count);
+       WebSocket stays off (live matches are not part of the daily). */
+    const guardHead = '<script>\n' + 'window.__swbV = ' + JSON.stringify(V) + '; window.__swbInjected = 1; window.__swbDailyMode = ' + (daily ? '1' : '0') + ';\n';
+    const wsOff = "  window.WebSocket = function () { throw new Error('Swingle Bot copy: live matches are off'); };\n";
+    const guard = daily
+      ? guardHead + wsOff + '</' + 'script>'
+      : guardHead
+        + '(() => { const rf = window.fetch.bind(window);\n'
+        + "  window.fetch = (u, o) => { const url = typeof u === 'string' ? u : (u && u.url) || ''; const m = ((o && o.method) || (u && u.method) || 'GET').toUpperCase();"
+        + " if (m !== 'GET' && /\\/api\\//.test(url)) return Promise.reject(new TypeError('Swingle Bot copy: posting is blocked')); return rf(u, o); };\n"
+        + wsOff
+        + '  if (navigator.sendBeacon) navigator.sendBeacon = () => false;\n'
+        + '})();\n</' + 'script>';
 
     /* ---- rebuild the page around the edited copy ---- */
     const tagRe = /<script[^>]*src="game\.js[^"]*"[^>]*>(?:<\/script>)?/;
@@ -113,7 +128,7 @@
     const botTag = '<script src="' + botBase + BOT_FILE + '?t=' + Date.now() + '"></' + 'script>';
     html = html.includes('</body>') ? html.replace('</body>', botTag + '\n</body>') : html + botTag;
 
-    note.textContent = '⛳ Swingle Injector: restarting the game with the hook…';
+    note.textContent = '⛳ Swingle Injector (' + (daily ? 'DAILY' : 'sandbox') + '): restarting the game with the hook…';
 
     /* ---- stop the old game, then swap ---- */
     try {

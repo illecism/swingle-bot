@@ -52,8 +52,9 @@
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
      Book aim-offset learning, b14 Ace luck, b15 Ace hunt, b16 practice-swing
-     fallback, b17 wet-line tombstones, b18 injector (__swbHook) support. */
-  const VER = 'b18';
+     fallback, b17 wet-line tombstones, b18 injector (__swbHook) support,
+     b19 injector Daily mode. */
+  const VER = 'b19';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);

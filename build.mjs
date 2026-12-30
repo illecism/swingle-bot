@@ -22,6 +22,11 @@ const loader = 'javascript:' + encodeURIComponent(loaderCode);
 writeFileSync('dist/bookmarklet-loader.txt', loader);
 console.log(`loader bookmarklet: ${loader.length} chars`);
 
+const dailyLoaderCode = "void(()=>{window.__swbDaily=1;const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/inject.min.js?t='+Date.now();document.head.appendChild(s);})()";
+new Function(dailyLoaderCode);
+writeFileSync('dist/bookmarklet-loader-daily.txt', 'javascript:' + encodeURIComponent(dailyLoaderCode));
+console.log(`daily loader bookmarklet: ${('javascript:' + encodeURIComponent(dailyLoaderCode)).length} chars`);
+
 const page = readFileSync('docs/install.template.html', 'utf8').replace('__BOOKMARKLET__', bookmarklet);
 writeFileSync('docs/index.html', page);
 console.log(`bookmarklet: ${bookmarklet.length} chars`);
