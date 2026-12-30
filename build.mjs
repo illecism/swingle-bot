@@ -9,13 +9,14 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 mkdirSync('dist', { recursive: true });
 await build({ entryPoints: ['src/bot.js'], outfile: 'dist/bot.min.js', minify: true, target: 'safari15' });
+await build({ entryPoints: ['src/inject.js'], outfile: 'dist/inject.min.js', minify: true, target: 'safari15' });
 
 const code = readFileSync('dist/bot.min.js', 'utf8').trim().replace(/;\s*$/, '');
 const bookmarklet = 'javascript:' + encodeURIComponent('void ' + code);
 new Function(decodeURIComponent(bookmarklet.slice('javascript:'.length)));   // throws if it no longer parses
 writeFileSync('dist/bookmarklet.txt', bookmarklet);
 
-const loaderCode = "void(()=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/bot.min.js?t='+Date.now();document.head.appendChild(s);})()";
+const loaderCode = "void(()=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/inject.min.js?t='+Date.now();document.head.appendChild(s);})()";
 new Function(loaderCode);   // throws if it no longer parses
 const loader = 'javascript:' + encodeURIComponent(loaderCode);
 writeFileSync('dist/bookmarklet-loader.txt', loader);

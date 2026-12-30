@@ -3,12 +3,19 @@
 (async () => {
   const W0 = window;
   if (W0.__swb) { W0.__swb.open(); return; }
-  const T = W0.__tg;
-  if (!T || !T.ST || !T.hole) { alert('Swingle Bot: let the game finish loading, then tap the bookmark again.'); return; }
+  let T = W0.__swbHook || W0.__tg;
+  const hookOK = () => { try { return !!(T && T.ST && T.hole && T.hole()); } catch (e) { return false; } };
+  if (!hookOK()) {
+    /* After an injector swap this script can run before the game module:
+       wait for the hook to come up before giving up. */
+    const wait = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now();
+    while (!hookOK() && Date.now() - t0 < 20000) { await wait(300); T = W0.__swbHook || W0.__tg; }
+  }
+  if (!hookOK()) { alert('Swingle Bot: no game hook found. On the live site the game no longer exposes one — tap the Swingle Injector bookmark first (it rebuilds the page with a hook and loads the bot automatically).'); return; }
 
   /* ---------- load the game's physics modules (same URLs = same module instances) ---------- */
   const gs = [...document.scripts].find(s => /\/game\.js/.test(s.src));
-  const V = gs ? new URL(gs.src).search : '';
+  const V = W0.__swbV || (gs ? new URL(gs.src).search : '');
   const imp = async p => {
     try { return await import(p); } catch (e) {
       return await new Promise((res, rej) => {
@@ -45,8 +52,8 @@
      26s, b8 Shot Book, b9 dispersion aiming, b10 hazard margin + wet Book,
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
      Book aim-offset learning, b14 Ace luck, b15 Ace hunt, b16 practice-swing
-     fallback, b17 wet-line tombstones. */
-  const VER = 'b17';
+     fallback, b17 wet-line tombstones, b18 injector (__swbHook) support. */
+  const VER = 'b18';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);
@@ -165,8 +172,15 @@
     const pts = [['pointerdown', sw.P[0].x, sw.P[0].y, sw.P[0].t]].concat(sw.P.slice(1).map(q => ['pointermove', q.x, q.y, q.t]));
     const e = sw.P[sw.P.length - 1]; pts.push(['pointerup', e.x, e.y, e.t + 30]);
     if (T.swipe) { T.swipe(pts); return; }
-    for (const [type, x, y, t] of pts) { W0.__fakeNow = t; (type === 'pointerdown' ? $('gl') : W0).dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: x, clientY: y, bubbles: true })); }
-    W0.__fakeNow = undefined;
+    /* The game times the swing with performance.now() — its __fakeNow test
+       hook is localhost-only now — so fake the clock for the burst: every
+       point goes out under its scripted timestamp and the real clock is
+       restored right after (null branch, b18). */
+    let fakeT = pts[0][3];
+    Object.defineProperty(performance, 'now', { configurable: true, writable: true, value: () => fakeT });
+    try {
+      for (const [type, x, y, t] of pts) { fakeT = t; (type === 'pointerdown' ? $('gl') : W0).dispatchEvent(new PointerEvent(type, { pointerId: 7, clientX: x, clientY: y, bubbles: true })); }
+    } finally { delete performance.now; }
   }
 
   /* ---------- club + aim through the game's own controls ---------- */
