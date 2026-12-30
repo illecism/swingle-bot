@@ -53,8 +53,9 @@
      b11 confidence-stage fix, b12 version display, b13 real-dispersion inflation +
      Book aim-offset learning, b14 Ace luck, b15 Ace hunt, b16 practice-swing
      fallback, b17 wet-line tombstones, b18 injector (__swbHook) support,
-     b19 injector Daily mode, b20 black-screen fix (rAF stub). */
-  const VER = 'b20';
+     b19 injector Daily mode, b20 black-screen fix (rAF stub),
+     b21 injector stage diagnostics. */
+  const VER = 'b21';
   if(!['classic','human2','human21'].includes(S.humanStyle))S.humanStyle='classic';
   if(!['beginner','casual','experienced','expert'].includes(S.humanSkill))S.humanSkill='experienced';
   const save = () => store.set('cfg', S);

@@ -36,6 +36,7 @@
  */
 (async () => {
   const W = window;
+  W.__swbInjectAlive = 1; W.__swbStage = 'start';   /* loader watchdog + failure stage (b21) */
   const BOT_FILE = 'bot.min.js';
   const mySrc = document.currentScript && document.currentScript.src;   /* captured synchronously: currentScript is gone after the first await */
 
@@ -64,11 +65,13 @@
   document.body.appendChild(note);
 
   try {
+    W.__swbStage = 'fetch game+page';
     const [gameText, pageHTML] = await Promise.all([
       fetch(gameURL).then(r => { if (!r.ok) throw new Error('game.js HTTP ' + r.status); return r.text(); }),
       fetch(location.href).then(r => { if (!r.ok) throw new Error('page HTTP ' + r.status); return r.text(); }),
     ]);
 
+    W.__swbStage = 'patch game';
     /* ---- find the game's data by how it is used ---- */
     const find = (re, cap) => {
       const out = [];
@@ -133,6 +136,7 @@
     const botTag = '<script src="' + botBase + BOT_FILE + '?t=' + Date.now() + '"></' + 'script>';
     html = html.includes('</body>') ? html.replace('</body>', botTag + '\n</body>') : html + botTag;
 
+    W.__swbStage = 'swap page';
     note.textContent = '⛳ Swingle Injector (' + (daily ? 'DAILY' : 'sandbox') + '): restarting the game with the hook…';
 
     /* ---- stop the old game, then swap ----
@@ -158,6 +162,6 @@
     document.close();
   } catch (e) {
     try { note.remove(); } catch (err) {}
-    alert('Swingle Injector: ' + (e && e.message ? e.message : e));
+    alert('Swingle Injector failed at [' + (W.__swbStage || '?') + ']: ' + (e && e.message ? e.message : e));
   }
 })();

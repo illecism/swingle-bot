@@ -16,13 +16,13 @@ const bookmarklet = 'javascript:' + encodeURIComponent('void ' + code);
 new Function(decodeURIComponent(bookmarklet.slice('javascript:'.length)));   // throws if it no longer parses
 writeFileSync('dist/bookmarklet.txt', bookmarklet);
 
-const loaderCode = "void(()=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/inject.min.js?t='+Date.now();document.head.appendChild(s);})()";
+const loaderCode = "void(()=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/inject.min.js?t='+Date.now();s.onerror=()=>alert('Swingle loader: injector script failed to load');document.head.appendChild(s);setTimeout(()=>{if(!window.__swbInjectAlive)alert('Swingle loader: injector did not start');},5000);})()";
 new Function(loaderCode);   // throws if it no longer parses
 const loader = 'javascript:' + encodeURIComponent(loaderCode);
 writeFileSync('dist/bookmarklet-loader.txt', loader);
 console.log(`loader bookmarklet: ${loader.length} chars`);
 
-const dailyLoaderCode = "void(()=>{window.__swbDaily=1;const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/inject.min.js?t='+Date.now();document.head.appendChild(s);})()";
+const dailyLoaderCode = "void(()=>{window.__swbDaily=1;const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/illecism/swingle-bot@null/dist/inject.min.js?t='+Date.now();s.onerror=()=>alert('Swingle loader: injector script failed to load');document.head.appendChild(s);setTimeout(()=>{if(!window.__swbInjectAlive)alert('Swingle loader: injector did not start');},5000);})()";
 new Function(dailyLoaderCode);
 writeFileSync('dist/bookmarklet-loader-daily.txt', 'javascript:' + encodeURIComponent(dailyLoaderCode));
 console.log(`daily loader bookmarklet: ${('javascript:' + encodeURIComponent(dailyLoaderCode)).length} chars`);
