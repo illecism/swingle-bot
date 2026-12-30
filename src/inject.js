@@ -19,10 +19,10 @@
  *   4. Replaces the game.js tag with the edited code (imports rewritten to
  *      absolute URLs), stops the old game's timers/animation/graphics, and
  *      document.write's the new page. Same address, so the game loads
- *      normally — the round restarts. (The rAF stub used to stop the old
- *      game is deleted by the new page's guard script: the window survives
- *      document.write, and leaving the stub in place froze the new game's
- *      render loop on a black screen — b20.)
+ *      normally — the round restarts. The old game is stopped by
+ *      cancelling its timer/frame ids, never by replacing
+ *      requestAnimationFrame: b19's stub survived the swap in the same
+ *      window and froze the rebuilt game's render loop (black screen).
  *   5. Before the game starts, a guard controls posting. Sandbox mode
  *      (default) refuses every non-GET fetch to /api/, blocks sendBeacon
  *      and disables WebSocket: the copy can't send scores or join live
@@ -115,9 +115,8 @@
        Daily: REST posting flows like the real client (rounds count);
        WebSocket stays off (live matches are not part of the daily). */
     const guardHead = '<script>\n'
-      + 'delete window.requestAnimationFrame; /* the injector stubbed rAF to stop the old game; the swap keeps the same window, so hand the real frame clock back before the game module runs (b20) */\n'
       + 'window.__swbV = ' + JSON.stringify(V) + '; window.__swbInjected = 1; window.__swbDailyMode = ' + (daily ? '1' : '0') + ';\n';
-    const wsOff = "  window.WebSocket = function () { throw new Error('Swingle Bot copy: live matches are off'); };\n";
+    const wsOff = "  window.WebSocket = class extends EventTarget { constructor(u) { super(); this.url = String(u); this.readyState = 3; } send() {} close() {} }; /* inert socket: constructible, never connects (b22) */\n";
     const guard = daily
       ? guardHead + wsOff + '</' + 'script>'
       : guardHead
@@ -125,7 +124,7 @@
         + "  window.fetch = (u, o) => { const url = typeof u === 'string' ? u : (u && u.url) || ''; const m = ((o && o.method) || (u && u.method) || 'GET').toUpperCase();"
         + " if (m !== 'GET' && /\\/api\\//.test(url)) return Promise.reject(new TypeError('Swingle Bot copy: posting is blocked')); return rf(u, o); };\n"
         + wsOff
-        + '  if (navigator.sendBeacon) navigator.sendBeacon = () => false;\n'
+        + '  if (navigator.sendBeacon) navigator.sendBeacon = () => true; /* pretend success so nothing retries (b22) */\n'
         + '})();\n</' + 'script>';
 
     /* ---- rebuild the page around the edited copy ---- */
@@ -140,14 +139,18 @@
     note.textContent = '⛳ Swingle Injector (' + (daily ? 'DAILY' : 'sandbox') + '): restarting the game with the hook…';
 
     /* ---- stop the old game, then swap ----
-       The rAF stub kills the old game's render loop; it must NOT survive
-       into the new page (same window!) or the new game never draws — the
-       guard script at the top of the rebuilt page deletes it before the
-       game module executes. */
+       Cancel the old game's timers and pending animation frames BY ID
+       (learn the current counter from a fresh registration, cancel a
+       margin past it). requestAnimationFrame itself is never replaced:
+       b19 stubbed it, the stub survived document.write in the same
+       window, and the rebuilt game never drew a frame (black screen).
+       Cancelling ids kills the old loop while leaving the native rAF
+       intact for the new page (b22, adopted from a working variant). */
     try {
-      W.requestAnimationFrame = () => 0;
       const maxId = setTimeout(() => {}, 0);
-      for (let i = 0; i <= maxId; i++) { clearTimeout(i); clearInterval(i); }
+      for (let i = 0; i <= maxId + 50; i++) { clearTimeout(i); clearInterval(i); }
+      const maxRaf = requestAnimationFrame(() => {});
+      for (let i = 0; i <= maxRaf + 50; i++) cancelAnimationFrame(i);
     } catch (e) {}
     try {
       document.querySelectorAll('canvas').forEach(c => {
@@ -160,6 +163,11 @@
     document.open();
     document.write(html);
     document.close();
+
+    /* ---- verify the rebuilt game came up (b22) ---- */
+    W.__swbStage = 'verify hook';
+    for (let i = 0; i < 300 && !(W.__swbHook && W.__swbHook.ST); i++) await new Promise(r => setTimeout(r, 100));
+    if (!W.__swbHook) alert('Swingle Injector: the rebuilt game did not come back up (no hook after 30s). Reload the page and tap the bookmark again.');
   } catch (e) {
     try { note.remove(); } catch (err) {}
     alert('Swingle Injector failed at [' + (W.__swbStage || '?') + ']: ' + (e && e.message ? e.message : e));
